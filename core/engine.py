@@ -20,6 +20,7 @@ from __future__ import annotations
 import re
 import threading
 import unicodedata
+import warnings
 from collections import Counter
 from pathlib import Path
 from typing import NamedTuple
@@ -30,6 +31,10 @@ import numpy as np
 
 from core import config
 from core.store import EMBEDDING_DIM, LocalStore, Person
+
+# InsightFace 2.2 appelle une fonction de scikit-image dépréciée à chaque visage
+# aligné : l'avertissement (sans effet sur les résultats) noyait les logs du serveur.
+warnings.filterwarnings("ignore", message=r".*`estimate` is deprecated.*", category=FutureWarning)
 
 # ---------------------------------------------------------------------------
 # Utilitaires
@@ -170,9 +175,12 @@ class FaceEngine:
         gpu: bool = config.USE_GPU,
         model_name: str = config.MODEL_NAME,
         face_app=None,
+        liveness_model=None,
     ):
         """`face_app` : détecteur déjà construit (objet avec une méthode get(image)).
-        Sert aux tests, qui n'ont pas besoin de charger les ~300 Mo de modèles."""
+        Sert aux tests, qui n'ont pas besoin de charger les ~300 Mo de modèles.
+        `liveness_model` : objet avec predict(image, kps) -> {status, live_score} ;
+        par défaut le modèle de vivacité d'InsightFace s'il est disponible."""
         self.store = store
         self.threshold = threshold
         self.knn_k = knn_k
@@ -190,7 +198,10 @@ class FaceEngine:
             # -> gain de vitesse important sur CPU.
             face_app = FaceAnalysis(name=model_name, allowed_modules=["detection", "recognition"], providers=providers)
             face_app.prepare(ctx_id=0 if gpu else -1, det_size=(det_size, det_size))
+            if liveness_model is None and config.LIVENESS_ENABLED and config.LIVENESS_MODEL:
+                liveness_model = load_liveness_model(gpu)
         self.app = face_app
+        self.liveness = liveness_model
 
         self._infer_lock = threading.Lock()   # sérialise l'inférence ONNX
         self._db_lock = threading.RLock()     # protège index FAISS + étiquettes
@@ -329,26 +340,62 @@ class FaceEngine:
         m = self.match(embedding)
         return m.name, m.similarity
 
+    def live_score(self, frame_bgr: np.ndarray, face) -> float | None:
+        """Probabilité que ce visage soit un vrai visage (et non une photo ou un écran).
+        None si le modèle n'est pas chargé, ou si le visage est trop près du bord de
+        l'image pour être évalué (le modèle a besoin d'une marge autour du visage)."""
+        if self.liveness is None:
+            return None
+        with self._infer_lock:
+            result = self.liveness.predict(frame_bgr, face.kps)
+        return float(result["live_score"]) if result.get("status") == "ok" else None
+
     def analyze(self, frame_bgr: np.ndarray) -> list[dict]:
-        """Détecte et identifie tous les visages. Types Python natifs -> sérialisable en JSON."""
+        """Détecte et identifie tous les visages. Types Python natifs -> sérialisable en JSON.
+        `live_score` n'est présent que si le modèle de vivacité est chargé."""
         results = []
         for face in self.detect(frame_bgr):
             m = self.match(face.normed_embedding)
             x1, y1, x2, y2 = (int(v) for v in face.bbox)
-            results.append({
+            result = {
                 "box": [x1, y1, x2, y2],
                 "kps": face.kps.astype(float).tolist(),
                 "identity": m.name,
                 "person_id": m.person_id,
                 "similarity": round(float(m.similarity), 4),
                 "det_score": round(float(face.det_score), 4),
-            })
+            }
+            if self.liveness is not None:
+                score = self.live_score(frame_bgr, face)
+                result["live_score"] = None if score is None else round(score, 4)
+            results.append(result)
         return results
 
     def embed_largest_face(self, image_bgr: np.ndarray):
         """Embedding du visage principal d'une photo, ou None si aucun visage."""
         face = largest_face(self.detect(image_bgr))
         return None if face is None else face.normed_embedding.astype(np.float32)
+
+
+def load_liveness_model(gpu: bool = False):
+    """Modèle de vivacité d'InsightFace (>= 2.2), téléchargé au premier lancement
+    (1,5 Mo, empreinte SHA-256 vérifiée) dans ~/.insightface/addons/.
+    Retourne None, avec un message, s'il n'est pas disponible : le suivi se replie
+    alors sur l'ancien critère géométrique."""
+    try:
+        from insightface.addons.catalog import ensure_addon
+        from insightface.addons.liveness import Liveness
+    except ImportError:
+        print("[IA] Vivacité : InsightFace < 2.2 sans modèle de vivacité -> critère géométrique.")
+        return None
+    try:
+        providers = ["CUDAExecutionProvider", "CPUExecutionProvider"] if gpu else ["CPUExecutionProvider"]
+        model = Liveness(ensure_addon("liveness"), providers=providers)
+    except Exception as exc:  # téléchargement impossible (hors ligne), fichier corrompu...
+        print(f"[IA] Vivacité : modèle indisponible ({exc}) -> critère géométrique.")
+        return None
+    print("[IA] Vivacité : modèle InsightFace liveness.onnx chargé.")
+    return model
 
 
 def encode_dataset(engine: FaceEngine, dataset_dir: Path = config.DATASET_DIR, verbose: bool = True):

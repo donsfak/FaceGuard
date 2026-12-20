@@ -41,6 +41,17 @@ KNN_K = int(os.getenv("FACE_KNN_K", "3"))
 # --- Suivi temporel / anti-spoofing ---------------------------------------
 SMOOTHING = int(os.getenv("FACE_SMOOTHING", "15"))
 LIVENESS_ENABLED = os.getenv("FACE_LIVENESS", "1") == "1"
+# Modèle de vivacité d'InsightFace (liveness.onnx, 80x80) : détecte une photo
+# ou un écran présenté à la caméra. Sans lui (ou avec FACE_LIVENESS_MODEL=0),
+# repli sur l'ancien critère géométrique ci-dessous.
+LIVENESS_MODEL = os.getenv("FACE_LIVENESS_MODEL", "1") == "1"
+# Décision sur la MÉDIANE des N dernières images du visage suivi : sur une image
+# seule, 17 % des vrais visages du dataset passent sous 0.95 (flou, tête tournée).
+# Valeurs calibrées avec scripts/calibrer_vivacite.py.
+LIVENESS_WINDOW = int(os.getenv("FACE_LIVENESS_WINDOW", "7"))
+LIVENESS_LIVE_THRESHOLD = float(os.getenv("FACE_LIVENESS_LIVE", "0.80"))    # médiane >= : vivant
+LIVENESS_SPOOF_THRESHOLD = float(os.getenv("FACE_LIVENESS_SPOOF", "0.50"))  # médiane <  : fraude
+# Ancien critère (variance du ratio nez/yeux), utilisé seulement sans le modèle.
 LIVENESS_VAR_THRESHOLD = float(os.getenv("FACE_LIVENESS_VAR", "0.00007"))
 
 # --- Pointages ------------------------------------------------------------

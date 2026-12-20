@@ -125,3 +125,24 @@ def test_logout(client):
     login(client)
     client.post("/logout", headers=ORIGIN)
     assert client.get("/api/logs").status_code == 401
+
+
+def test_enrolement_camera_refuse_une_photo(client, engine, base_vectors):
+    import cv2
+    import numpy as np
+    from conftest import FakeFace
+    from test_liveness import FakeLiveness
+
+    login(client)
+    img = np.full((480, 640, 3), 128, np.uint8)
+    cv2.putText(img, "x" * 30, (20, 240), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 0), 2)   # texture : pas « floue »
+    jpeg = cv2.imencode(".jpg", img)[1].tobytes()
+    engine.app.faces = [FakeFace(base_vectors["alice"], bbox=(200, 100, 400, 360))]
+    engine.liveness = FakeLiveness({"status": "ok", "live_score": 0.1})
+    r = client.post("/api/check-face", files={"file": ("c.jpg", jpeg, "image/jpeg")}, data={"mode": "camera"},
+                    headers=ORIGIN)
+    assert r.json()["status"] == "spoof"
+    # Photo importée : par définition une photo, le contrôle ne s'applique pas.
+    r = client.post("/api/check-face", files={"file": ("c.jpg", jpeg, "image/jpeg")}, data={"mode": "import"},
+                    headers=ORIGIN)
+    assert r.json()["status"] == "ok"

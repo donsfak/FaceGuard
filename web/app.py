@@ -424,6 +424,14 @@ def check_face(file: UploadFile = File(...), mode: str = Form("camera")):
                      else "Visage trop sombre : ajoutez de la lumière face à vous.", face)
     if crop.size and cv2.Laplacian(crop, cv2.CV_64F).var() < 25:
         return reply("blurry", "Photo floue." if imported else "Image floue : restez immobile un instant.", face)
+    if not imported:
+        # Enrôlement par la caméra : on refuse d'enregistrer une photo ou un écran
+        # présenté à la place d'un vrai visage. (Les photos importées sont des
+        # photos par définition : ce contrôle ne s'y applique pas.)
+        live = engine.live_score(frame, face)
+        if live is not None and live < config.LIVENESS_SPOOF_THRESHOLD:
+            return reply("spoof", "Photo ou écran détecté : présentez votre vrai visage à la caméra.", face,
+                         live_score=round(live, 3))
     name, sim = engine.identify(face.normed_embedding)
     known = None if name == config.UNKNOWN_LABEL else name
     return reply("ok", "Photo exploitable." if imported else "Parfait, ne bougez plus.", face,

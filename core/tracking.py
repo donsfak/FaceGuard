@@ -1,5 +1,5 @@
 """
-Suivi temporel des visages d'une frame à l'autre + anti-spoofing géométrique.
+Suivi temporel des visages d'une frame à l'autre + détection de vivacité.
 
 Pourquoi un suivi ?
   Sur une seule image, la reconnaissance peut hésiter (flou, visage tourné).
@@ -11,13 +11,19 @@ IMPORTANT : un FaceTracker contient l'état d'UNE caméra. Dans la webapp,
 chaque connexion WebSocket a son propre tracker (avant, un tracker global
 mélangeait les visages de deux navigateurs ouverts en même temps).
 
-Anti-spoofing (prototype pédagogique) :
-  On mesure le ratio  distance(nez, milieu des yeux) / distance(yeux).
-  Sur un vrai visage, les micro-mouvements 3D font varier ce ratio ;
-  sur une photo plate tenue immobile il reste quasi constant.
-  Limites connues : une photo qu'on incline/bouge peut passer, une personne
-  parfaitement immobile peut être suspectée. Ce n'est PAS une vraie
-  détection de vivacité (qui demanderait un modèle dédié, ex. Silent-Face).
+Vivacité (anti-spoofing) : deux méthodes.
+  1. Modèle (par défaut) : le moteur fournit pour chaque visage un `live_score`,
+     probabilité donnée par le modèle liveness.onnx d'InsightFace qu'il s'agisse
+     d'un vrai visage et non d'une photo ou d'un écran. Une image seule n'est pas
+     fiable (17 % des vrais visages du dataset passent sous 0.95 : flou, tête
+     tournée), on décide donc sur la MÉDIANE des N dernières images de la piste,
+     avec une zone d'incertitude entre les deux seuils. Le statut n'est jamais
+     acquis définitivement : si une photo remplace le visage pendant le suivi,
+     la piste repasse en fraude en N images.
+  2. Géométrique (repli si le modèle n'est pas disponible) : variance du ratio
+     distance(nez, milieu des yeux) / distance(yeux). Les micro-mouvements 3D
+     d'un vrai visage le font varier ; une photo tenue immobile non. Limite
+     connue : une photo qu'on bouge passe (constaté avec un téléphone tenu en main).
 """
 
 from __future__ import annotations
@@ -29,6 +35,8 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from core import config
+
+LIVE, SPOOF, PENDING, DISABLED = "VIVANT", "SPOOF (Photo)", "Analyse...", "Désactivé"
 
 
 def geometric_ratio(kps) -> float:
@@ -49,6 +57,7 @@ class Track:
     size: float
     history: deque
     ratios: deque
+    live_scores: deque
     id: int = field(default_factory=lambda: next(_track_ids))
     missed: int = 0
     live_confirmed: bool = False
@@ -62,10 +71,16 @@ class FaceTracker:
         liveness_var_threshold: float = config.LIVENESS_VAR_THRESHOLD,
         max_missed: int = 5,
         min_votes: int = 3,
+        live_window: int = config.LIVENESS_WINDOW,
+        live_threshold: float = config.LIVENESS_LIVE_THRESHOLD,
+        spoof_threshold: float = config.LIVENESS_SPOOF_THRESHOLD,
     ):
         self.smoothing = max(1, smoothing)
         self.liveness = liveness
         self.var_threshold = liveness_var_threshold
+        self.live_window = max(1, live_window)
+        self.live_threshold = live_threshold
+        self.spoof_threshold = spoof_threshold
         self.max_missed = max_missed
         self.min_votes = min_votes
         self.tracks: list[Track] = []
@@ -107,11 +122,15 @@ class FaceTracker:
             if di in det_to_track:
                 track = self.tracks[det_to_track[di]]
             else:
-                track = Track(centroid, size, deque(maxlen=self.smoothing), deque(maxlen=self.smoothing))
+                track = Track(centroid, size, deque(maxlen=self.smoothing), deque(maxlen=self.smoothing),
+                              deque(maxlen=self.live_window))
                 self.tracks.append(track)
             track.centroid, track.size, track.missed = centroid, size, 0
             track.history.append((det["identity"], det["similarity"], det.get("person_id")))
             track.ratios.append(geometric_ratio(det["kps"]))
+            # Score absent si le visage est trop près du bord : on attend une image exploitable.
+            if det.get("live_score") is not None:
+                track.live_scores.append(det["live_score"])
             seen.add(track.id)
 
             votes = Counter(n for n, _, _ in track.history)
@@ -122,20 +141,14 @@ class FaceTracker:
 
             # --- Vivacité ---
             if not self.liveness:
-                liveness, is_real = "Désactivé", True
-            elif track.live_confirmed:
-                liveness, is_real = "VIVANT", True
-            elif len(track.ratios) < self.smoothing:
-                liveness, is_real = "Analyse...", False
-            elif float(np.var(track.ratios)) >= self.var_threshold:
-                # Une fois le mouvement 3D observé, la piste reste "vivante" :
-                # une personne réelle qui s'immobilise ne bascule plus en FRAUDE.
-                track.live_confirmed = True
-                liveness, is_real = "VIVANT", True
+                liveness, progress, live_score = DISABLED, 1.0, None
+            elif "live_score" in det:                     # le moteur a un modèle de vivacité
+                liveness, progress, live_score = self._model_liveness(track)
             else:
-                liveness, is_real = "SPOOF (Photo)", False
+                liveness, progress, live_score = self._geometric_liveness(track)
+            is_real = liveness in (LIVE, DISABLED)
 
-            if liveness == "SPOOF (Photo)":
+            if liveness == SPOOF:
                 identity, person_id = config.SPOOF_LABEL, None
 
             known = identity not in (config.UNKNOWN_LABEL, config.SPOOF_LABEL)
@@ -149,9 +162,10 @@ class FaceTracker:
                 "liveness": liveness,
                 "is_real": is_real,
                 "track_id": track.id,
-                # 0 -> 1 pendant la collecte des images nécessaires à l'anti-spoofing
-                "liveness_progress": 1.0 if (is_real or liveness == "SPOOF (Photo)")
-                else round(len(track.ratios) / self.smoothing, 2),
+                # 0 -> 1 pendant la collecte des images nécessaires à la décision
+                "liveness_progress": progress,
+                # médiane des scores du modèle sur la piste (None sans modèle)
+                "live_score": live_score,
                 # "confirmed" = on peut enregistrer un pointage : identité connue,
                 # stable sur plusieurs frames ET vivacité validée.
                 "confirmed": bool(known and is_real and n_votes >= self.min_votes),
@@ -164,3 +178,29 @@ class FaceTracker:
                 tr.missed += 1
         self.tracks = [t for t in self.tracks if t.missed <= self.max_missed]
         return results
+
+    def _model_liveness(self, track: Track) -> tuple[str, float, float | None]:
+        """Médiane des derniers scores du modèle : vivant au-dessus de live_threshold,
+        fraude sous spoof_threshold, en cours entre les deux. Recalculée à chaque
+        image : une piste « vivante » peut redevenir une fraude."""
+        scores = track.live_scores
+        median = round(float(np.median(scores)), 4) if scores else None
+        if len(scores) < self.live_window:
+            return PENDING, round(len(scores) / self.live_window, 2), median
+        if median >= self.live_threshold:
+            return LIVE, 1.0, median
+        if median < self.spoof_threshold:
+            return SPOOF, 1.0, median
+        return PENDING, 1.0, median
+
+    def _geometric_liveness(self, track: Track) -> tuple[str, float, None]:
+        if track.live_confirmed:
+            return LIVE, 1.0, None
+        if len(track.ratios) < self.smoothing:
+            return PENDING, round(len(track.ratios) / self.smoothing, 2), None
+        if float(np.var(track.ratios)) >= self.var_threshold:
+            # Une fois le mouvement 3D observé, la piste reste "vivante" :
+            # une personne réelle qui s'immobilise ne bascule plus en FRAUDE.
+            track.live_confirmed = True
+            return LIVE, 1.0, None
+        return SPOOF, 1.0, None

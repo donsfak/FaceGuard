@@ -233,10 +233,11 @@
   function metaHtml(f) {
     const score = `${Math.round(f.similarity * 100)}%`;
     if (f.identity === SPOOF) return `<span class="badge badge-danger">Photo ou écran détecté</span>`;
-    if (f.identity === UNKNOWN) return `<span>Non enregistré(e) · meilleure ressemblance ${score}</span>`;
-    if (f.is_real) return `<span class="badge badge-ok">Vérifié</span><span>confiance ${score}</span>`;
+    const live = f.live_score != null ? ` · vivacité ${Math.round(f.live_score * 100)}%` : '';
+    if (f.identity === UNKNOWN) return `<span>Non enregistré(e) · meilleure ressemblance ${score}${live}</span>`;
+    if (f.is_real) return `<span class="badge badge-ok">Vérifié</span><span>confiance ${score}${live}</span>`;
     const p = Math.round((f.liveness_progress || 0) * 100);
-    return `<span>Vérification ${p}%</span></div><div class="progress-mini"><span style="width:${p}%"></span>`;
+    return `<span>Vérification ${p}%${live}</span></div><div class="progress-mini"><span style="width:${p}%"></span>`;
   }
   function renderFaces(faces) {
     faceCount.textContent = faces.length;

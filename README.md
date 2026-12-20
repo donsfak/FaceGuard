@@ -57,9 +57,15 @@ Webcam -> image -> SCRFD (détection + 5 points clés) -> alignement 112x112
   les faux positifs dus à une seule photo trompeuse.
 - **Lissage temporel** : chaque visage est suivi d'une image à l'autre ; le nom affiché
   est le vote majoritaire des 15 dernières prédictions.
-- **Anti-spoofing (prototype)** : variation du ratio nez/yeux due aux micro-mouvements 3D.
-  Une photo immobile est détectée, mais une photo qu'on bouge peut passer : ce n'est pas
-  une vraie détection de vivacité.
+- **Anti-fraude (vivacité)** : le modèle `liveness.onnx` d'InsightFace (≥ 2.2, téléchargé
+  au premier lancement) estime pour chaque visage la probabilité qu'il soit réel et non une
+  photo ou un écran. Sur une image seule, 17 % des vrais visages du dataset passent sous
+  0,95 (flou, tête tournée) : la décision porte donc sur la **médiane des 7 dernières
+  images** du visage suivi (vivant ≥ 0,80, fraude < 0,50, vérification entre les deux).
+  Le statut est recalculé en continu : une photo glissée après validation est détectée.
+  L'enrôlement par caméra refuse aussi une photo présentée à la place d'un visage.
+  Sans le modèle, repli sur l'ancien critère (variation du ratio nez/yeux), qui laisse
+  passer une photo qu'on bouge. Calibration : `python scripts/calibrer_vivacite.py`.
 
 ## Installation
 
@@ -191,7 +197,9 @@ volume, jamais copiés. Le serveur y tourne sous un utilisateur sans privilèges
 
 Tous les paramètres sont dans `core/config.py` et peuvent être changés par variable
 d'environnement : `FACE_THRESHOLD`, `FACE_DET_SIZE`, `FACE_KNN_K`, `FACE_SMOOTHING`,
-`FACE_LIVENESS=0`, `FACE_USE_GPU=1`, `FACE_ATTENDANCE_WINDOW_MINUTES`, `FACE_TIMEZONE`.
+`FACE_LIVENESS=0`, `FACE_USE_GPU=1`, `FACE_ATTENDANCE_WINDOW_MINUTES`, `FACE_TIMEZONE`,
+`FACE_LIVENESS_MODEL=0` (critère géométrique), `FACE_LIVENESS_LIVE`, `FACE_LIVENESS_SPOOF`,
+`FACE_LIVENESS_WINDOW`.
 
 ### Tests et qualité
 
@@ -212,7 +220,7 @@ core/                   cœur IA partagé par les scripts et le web
   store.py              base locale SQLite : personnes, embeddings, miniatures, pointages
   attendance.py         règles de pointage (fenêtre, alertes, statistiques du jour)
   migration.py          import de l'ancienne base .npz et du journal CSV
-  tracking.py           suivi des visages, vote temporel, anti-spoofing
+  tracking.py           suivi des visages, vote temporel, vivacité (modèle ou géométrique)
   drawing.py            affichage OpenCV (nom au-dessus du visage)
 src/                    01 capture · 02 encodage · 03 webcam · 04 évaluation
 web/                    FastAPI : app.py, auth.py (connexion), engine/stream.py (WebSocket),
@@ -237,7 +245,10 @@ docs/                   rapport d'évaluation, graphiques, journal des pointages
 
 ## Limites
 
-- Anti-spoofing géométrique contournable (photo en mouvement, vidéo sur écran).
+- Anti-fraude : le modèle de vivacité est calibré sur de vrais visages seulement (taux de
+  faux refus mesuré) ; son taux de détection des fraudes reste à mesurer avec des photos
+  et écrans filmés par la webcam du poste (protocole : `docs/protocole_tests.md`, §5).
+  Un masque 3D ou une vidéo de haute qualité ne sont pas couverts.
 - Petit dataset (5 personnes, une ou deux séances) : les chiffres sont encourageants mais
   pas statistiquement solides. Il faudrait plus de personnes et d'autres conditions
   (éclairage, lunettes, masque, âge).

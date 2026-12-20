@@ -18,7 +18,7 @@ import argparse
 import csv
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -54,7 +54,7 @@ def log_event(path: Path, name: str, sim: float, liveness: str):
         w = csv.writer(f)
         if new:
             w.writerow(["timestamp", "user_name", "liveness_status", "confidence_score"])
-        w.writerow([datetime.now().isoformat(timespec="seconds"), name, liveness, f"{sim:.4f}"])
+        w.writerow([datetime.now(timezone.utc).isoformat(timespec="seconds"), name, liveness, f"{sim:.4f}"])
 
 
 def main():

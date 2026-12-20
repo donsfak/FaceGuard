@@ -29,10 +29,8 @@ from pathlib import Path
 import cv2
 import faiss
 import numpy as np
-from insightface.app import FaceAnalysis
 
 from core import config
-
 
 # ---------------------------------------------------------------------------
 # Utilitaires
@@ -160,19 +158,28 @@ class FaceEngine:
         det_size: int = config.DET_SIZE,
         gpu: bool = config.USE_GPU,
         model_name: str = config.MODEL_NAME,
+        face_app=None,
     ):
+        """`face_app` : détecteur déjà construit (objet avec une méthode get(image)).
+        Sert aux tests, qui n'ont pas besoin de charger les ~300 Mo de modèles."""
         self.encodings_path = Path(encodings_path) if encodings_path else None
         self.threshold = threshold
         self.knn_k = knn_k
 
-        print(f"[IA] Chargement d'InsightFace '{model_name}' (det_size={det_size}, gpu={gpu})...")
-        providers = ["CUDAExecutionProvider", "CPUExecutionProvider"] if gpu else ["CPUExecutionProvider"]
-        # buffalo_l contient 5 réseaux (détection, reconnaissance, âge/genre,
-        # landmarks 2D-106 et 3D-68). On ne charge QUE les deux utiles :
-        # les 3 autres étaient exécutés pour chaque visage sans jamais être lus
-        # -> gain de vitesse important sur CPU.
-        self.app = FaceAnalysis(name=model_name, allowed_modules=["detection", "recognition"], providers=providers)
-        self.app.prepare(ctx_id=0 if gpu else -1, det_size=(det_size, det_size))
+        if face_app is None:
+            # Import ici et non en tête de fichier : les tests et la CI n'ont pas
+            # besoin d'installer insightface (compilation C++).
+            from insightface.app import FaceAnalysis
+
+            print(f"[IA] Chargement d'InsightFace '{model_name}' (det_size={det_size}, gpu={gpu})...")
+            providers = ["CUDAExecutionProvider", "CPUExecutionProvider"] if gpu else ["CPUExecutionProvider"]
+            # buffalo_l contient 5 réseaux (détection, reconnaissance, âge/genre,
+            # landmarks 2D-106 et 3D-68). On ne charge QUE les deux utiles :
+            # les 3 autres étaient exécutés pour chaque visage sans jamais être lus
+            # -> gain de vitesse important sur CPU.
+            face_app = FaceAnalysis(name=model_name, allowed_modules=["detection", "recognition"], providers=providers)
+            face_app.prepare(ctx_id=0 if gpu else -1, det_size=(det_size, det_size))
+        self.app = face_app
 
         self._infer_lock = threading.Lock()   # sérialise l'inférence ONNX
         self._db_lock = threading.RLock()     # protège index FAISS + noms

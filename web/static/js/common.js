@@ -4,6 +4,18 @@
 
   const ICONS = { info: 'i-dots', success: 'i-check', error: 'i-alert', warn: 'i-alert' };
 
+  // Session expirée (ou serveur redémarré) : toute réponse 401 d'une requête de
+  // ce site renvoie vers la page de connexion, puis ramène sur la page actuelle.
+  function toLogin() {
+    location.href = `/login?next=${encodeURIComponent(location.pathname)}`;
+  }
+  const nativeFetch = window.fetch.bind(window);
+  window.fetch = async (...args) => {
+    const r = await nativeFetch(...args);
+    if (r.status === 401 && new URL(r.url, location.href).origin === location.origin) toLogin();
+    return r;
+  };
+
   function esc(value) {
     return String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
@@ -87,7 +99,7 @@
       const h = await r.json();
       nodes.forEach(n => {
         n.classList.add('ok'); n.classList.remove('down');
-        n.querySelector('.system-status-text').textContent = n.classList.contains('compact')
+        n.querySelector('.system-status-text').textContent = n.classList.contains('compact') || h.people == null
           ? 'En ligne' : `IA en ligne · ${h.people} personne${h.people > 1 ? 's' : ''}`;
       });
     } catch {
@@ -100,5 +112,5 @@
   refreshHealth();
   setInterval(() => { if (!document.hidden) refreshHealth(); }, 20000);
 
-  window.FG = { esc, icon, toast, fmtTime, fmtDateTime, fmtRelative, isToday, avatar, statusBadge, UNKNOWN, SPOOF };
+  window.FG = { toLogin, esc, icon, toast, fmtTime, fmtDateTime, fmtRelative, isToday, avatar, statusBadge, UNKNOWN, SPOOF };
 })();

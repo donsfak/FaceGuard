@@ -9,7 +9,7 @@ dataset_archive/
 docs/unknown_faces/
 conditions/
 docs/recognition_log*.csv
-models/*.npz
+models/*.npz*
 models/*.pickle
 
 # Vidéos

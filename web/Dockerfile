@@ -1,6 +1,8 @@
 # Image de la plateforme web. À construire depuis la RACINE du projet :
 #   docker build -t faceguard -f web/Dockerfile .
-#   docker run -p 8001:8001 --env-file web/.env -v "$PWD/models:/app/models" -v "$PWD/dataset:/app/dataset" faceguard
+#   docker run -p 8001:8001 --env-file web/.env \
+#     -v "$PWD/models:/app/models" -v "$PWD/dataset:/app/dataset" -v "$PWD/docs:/app/docs" faceguard
+# web/.env doit définir FACEGUARD_ADMIN_PASSWORD (et FACEGUARD_SECRET_KEY).
 FROM python:3.11-slim
 
 # build-essential : compilation de l'extension C++ d'insightface
@@ -18,7 +20,17 @@ RUN python -c "from insightface.app import FaceAnalysis; FaceAnalysis(name='buff
 
 COPY core /app/core
 COPY web /app/web
-COPY models /app/models
+
+# Les données biométriques (models/, dataset/) ne sont JAMAIS copiées dans l'image :
+# elles sont montées en volume (voir la commande docker run ci-dessus). Une image
+# poussée sur un registre ne contient donc aucun visage.
+# Le serveur tourne sous un utilisateur sans privilèges ; les modèles InsightFace
+# téléchargés plus haut (dans /root/.insightface) lui sont rendus lisibles.
+RUN useradd --create-home --uid 1000 faceguard \
+    && mkdir -p /app/models /app/dataset /app/docs \
+    && mv /root/.insightface /home/faceguard/.insightface \
+    && chown -R faceguard:faceguard /app/models /app/dataset /app/docs /home/faceguard/.insightface
+USER faceguard
 
 WORKDIR /app/web
 EXPOSE 8001

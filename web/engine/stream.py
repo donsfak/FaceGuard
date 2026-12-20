@@ -7,7 +7,11 @@ Corrections par rapport à la version précédente :
   - l'inférence tourne dans un thread (asyncio.to_thread) : elle ne bloque plus
     la boucle asyncio, donc le dashboard et les autres clients restent réactifs ;
   - un pointage n'est enregistré que si la vivacité est validée ET l'identité
-    stable (avant, les visages en "Analyse..." étaient déjà pointés).
+    stable (avant, les visages en "Analyse..." étaient déjà pointés) ;
+  - une personne n'est pointée qu'une fois par fenêtre (30 min par défaut,
+    avant : toutes les 10 s) et les tentatives de fraude sont enregistrées
+    (avant : jamais, la carte « Alertes » restait à 0) ;
+  - la connexion exige une session opérateur et une origine de ce site.
 """
 
 import asyncio
@@ -18,14 +22,16 @@ from concurrent.futures import ThreadPoolExecutor
 
 import cv2
 import numpy as np
-from fastapi import WebSocket, WebSocketDisconnect
+from fastapi import WebSocket, WebSocketDisconnect, status
 
+import auth
+from core import config
 from core.tracking import FaceTracker
 from database.crud import log_attendance
+from engine.attendance import SPOOF_STATUS, AttendanceGate
 
-COOLDOWN_SECONDS = 10.0
 MAX_FRAME_BYTES = 2_000_000
-_last_logged: dict[str, float] = {}
+gate = AttendanceGate(window_seconds=config.ATTENDANCE_WINDOW_MINUTES * 60)
 # L'écriture en base part dans un thread dédié : un Supabase lent ne ralentit pas la vidéo.
 _db_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="db")
 
@@ -42,28 +48,35 @@ def decode_frame(data: str):
 
 
 def _log_if_needed(result: dict) -> bool:
-    """Enregistre un pointage si nécessaire. Retourne True si un pointage vient d'être créé
-    (le scanner l'affiche alors dans son journal en direct)."""
-    if not result["confirmed"]:
+    """Enregistre un pointage ou une alerte si nécessaire. Retourne True si un
+    pointage vient d'être créé (le scanner l'affiche alors dans son journal)."""
+    if result["liveness"] == SPOOF_STATUS:
+        if gate.should_log_spoof(result["track_id"]):
+            # On garde l'identité visée par la fraude ("Inconnu" si personne n'est reconnu).
+            _db_pool.submit(_write_log, result["raw_identity"], SPOOF_STATUS, result["similarity"])
         return False
-    name, now = result["identity"], time.time()
-    if now - _last_logged.get(name, 0.0) < COOLDOWN_SECONDS:
+    if not result["confirmed"] or not gate.should_log_entry(result["identity"]):
         return False
-    _last_logged[name] = now
-    _db_pool.submit(_write_log, name, result["liveness"], result["similarity"])
+    _db_pool.submit(_write_log, result["identity"], result["liveness"], result["similarity"])
     return True
 
 
 def _write_log(name, liveness, similarity):
     try:
         log_attendance(user_name=name, liveness_status=liveness, confidence_score=similarity)
-        print(f"[DB] Pointage enregistré : {name} ({similarity:.2f})")
+        print(f"[DB] {'ALERTE fraude' if liveness == SPOOF_STATUS else 'Pointage'} enregistré(e) : "
+              f"{name} ({similarity:.2f})")
     except Exception as exc:
         print(f"[DB] Supabase indisponible, pointage gardé en CSV local : {exc}")
 
 
 async def websocket_endpoint(websocket: WebSocket, engine):
     await websocket.accept()
+    if not (auth.is_authenticated(websocket) and auth.same_origin(websocket)):
+        # Fermé APRÈS accept() : sinon le navigateur ne voit qu'un code 1006
+        # générique et ne peut pas renvoyer vers la page de connexion.
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
     tracker = FaceTracker()
     print("[WS] Client connecté.")
 

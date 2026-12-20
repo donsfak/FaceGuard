@@ -106,6 +106,11 @@ p { margin: 0; }
 .system-status.down { color: var(--danger); }
 
 .mobile-topbar { display: none; }
+.mobile-topbar-actions { display: flex; align-items: center; gap: 8px; }
+.logout-form { margin-bottom: 10px; }
+.logout-form .btn { justify-content: flex-start; padding: 10px 12px; font-weight: 500; }
+/* Page sans navigation (connexion) : une seule colonne */
+.app-shell.no-nav { grid-template-columns: 1fr; }
 
 .content { padding: 28px 36px 48px; min-width: 0; outline: none; }
 .page-header {
@@ -133,7 +138,7 @@ p { margin: 0; }
         flex-direction: row; border-right: 0; border-top: 1px solid var(--border);
         background: rgba(14,20,27,.96); backdrop-filter: blur(8px);
     }
-    .sidebar .brand, .sidebar .system-status { display: none; }
+    .sidebar .brand, .sidebar .system-status, .sidebar .logout-form { display: none; }
     .nav-links { flex-direction: row; justify-content: space-around; gap: 0; }
     .nav-link { flex-direction: column; gap: 3px; padding: 7px 4px; font-size: 11px; flex: 1; text-align: center; }
     .nav-link .icon { width: 21px; height: 21px; }

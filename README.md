@@ -105,17 +105,26 @@ suivre [`docs/protocole_tests.md`](docs/protocole_tests.md), puis relancer `04_e
 
 ### Plateforme web
 
+L'interface est une application **React + TypeScript** (dossier `frontend/`, compilée par
+Vite) servie par l'API FastAPI sur la même adresse. À compiler une fois (Node.js 20+), puis
+après chaque modification de `frontend/` :
+
 ```bash
+cd frontend && npm ci && npm run build && cd ..
 cd web
 uvicorn app:app --host 127.0.0.1 --port 8001
 ```
+
+Pour développer l'interface avec rechargement instantané : laisser uvicorn tourner, puis
+`cd frontend && npm run dev` et ouvrir http://localhost:5173 (l'API, `/health` et le
+WebSocket sont relayés vers le port 8001).
 
 | Page | Rôle |
 |---|---|
 | `/` | tableau de bord : pointages, présents du jour, tentatives suspectes |
 | `/scanner` | reconnaissance en direct (webcam du navigateur) |
 | `/register` | enrôlement d'une personne : 8 à 10 photos, caméra guidée et/ou import |
-| `/people` | personnes connues, retrait d'une personne |
+| `/people` | personnes connues : recherche, renommage, retrait |
 | `/login` | connexion de l'opérateur, exigée par toutes les autres pages |
 
 **Connexion** : la plateforme est réservée à l'opérateur. Définir son mot de passe dans
@@ -211,9 +220,11 @@ d'environnement : `FACE_THRESHOLD`, `FACE_DET_SIZE`, `FACE_KNN_K`, `FACE_SMOOTHI
 pip install -r requirements-dev.txt   # sans insightface : les tests utilisent un faux détecteur
 ruff check .
 pytest
+cd frontend && npm run typecheck && npm test   # TypeScript strict + Vitest
 ```
 
-La CI GitHub (`.github/workflows/ci.yml`) lance les deux à chaque push et pull request.
+La CI GitHub (`.github/workflows/ci.yml`) lance tout cela, plus la compilation de
+l'interface, à chaque push et pull request.
 
 ## Organisation du code
 
@@ -227,8 +238,10 @@ core/                   cœur IA partagé par les scripts et le web
   tracking.py           suivi des visages, vote temporel, vivacité (modèle ou géométrique)
   drawing.py            affichage OpenCV (nom au-dessus du visage)
 src/                    01 capture · 02 encodage · 03 webcam · 04 évaluation
-web/                    FastAPI : app.py, auth.py (connexion), engine/stream.py (WebSocket),
-                        database/crud.py (synchronisation Supabase), templates/, static/
+web/                    API FastAPI : app.py, auth.py (connexion), engine/stream.py (WebSocket),
+                        database/crud.py (synchronisation Supabase) ; sert web/spa/ (interface compilée)
+frontend/               interface React + TypeScript (Vite) : src/pages, src/components,
+                        src/hooks (caméra, session), src/api (client typé de l'API)
 tests/                  tests pytest (moteur, suivi, pointages, API et sécurité)
 dataset/<personne>/     photos de référence (non versionnées : données personnelles)
 dataset_test_externe/   photos prises un autre jour, pour l'évaluation

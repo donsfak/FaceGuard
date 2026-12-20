@@ -1,8 +1,18 @@
-# Image de la plateforme web. À construire depuis la RACINE du projet :
+# Image de la plateforme web (API FastAPI + interface React compilée).
+# À construire depuis la RACINE du projet :
 #   docker build -t faceguard -f web/Dockerfile .
 #   docker run -p 8001:8001 --env-file web/.env \
 #     -v "$PWD/models:/app/models" -v "$PWD/dataset:/app/dataset" -v "$PWD/docs:/app/docs" faceguard
 # web/.env doit définir FACEGUARD_ADMIN_PASSWORD (et FACEGUARD_SECRET_KEY).
+# --- Étape 1 : compilation de l'interface React (frontend/ -> web/spa/) ------------
+FROM node:22-slim AS frontend
+WORKDIR /app/frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN npm run build
+
+# --- Étape 2 : serveur Python ----------------------------------------------------------
 FROM python:3.11-slim
 
 # build-essential : compilation de l'extension C++ d'insightface
@@ -23,6 +33,7 @@ RUN python -c "from insightface.addons.catalog import ensure_addon; ensure_addon
 
 COPY core /app/core
 COPY web /app/web
+COPY --from=frontend /app/web/spa /app/web/spa
 
 # Les données biométriques (models/, dataset/) ne sont JAMAIS copiées dans l'image :
 # elles sont montées en volume (voir la commande docker run ci-dessus). Une image

@@ -4,21 +4,25 @@ Plateforme web FaceGuard (FastAPI).
 Lancement (depuis le dossier web/) :
     uvicorn app:app --host 127.0.0.1 --port 8001
 
-Routes :
-    GET  /login, POST /login    connexion de l'opérateur (toutes les autres pages l'exigent)
-    POST /logout                déconnexion
-    GET  /                      tableau de bord des pointages
-    GET  /scanner               scanner temps réel (webcam du navigateur)
-    GET  /register              enrôlement d'une personne (8 à 10 photos)
-    GET  /people                personnes connues du système
-    POST /register-user         API d'enrôlement : 8 à 10 photos (caméra et/ou import)
-    POST /people/{id}/delete    retire une personne de la base
-    POST /api/people/{id}/rename renomme une personne (embeddings et pointages la suivent)
-    GET  /api/logs              pointages + statistiques en JSON (tableau de bord en direct)
-    POST /api/check-face        contrôle qualité d'une image (caméra ou photo importée)
-    GET  /people/{id}/photo     miniature du visage d'une personne
-    GET  /health                état du moteur (public : statut seul ; détails si connecté)
-    WS   /ws/detect             flux de reconnaissance
+L'interface est une application React (dossier frontend/), compilée dans
+web/spa/ par `npm run build` et servie ici : même origine, donc le cookie de
+session, la protection CSRF et le WebSocket fonctionnent sans configuration.
+
+API (JSON ; tout /api/* exige une session, sauf /api/session) :
+    GET    /api/session              session ouverte ?
+    POST   /api/session              connexion {password}
+    DELETE /api/session              déconnexion
+    GET    /api/config               paramètres de l'enrôlement
+    GET    /api/people               personnes connues (+ dernier passage)
+    POST   /api/people/{id}/rename   renomme {name} (embeddings et pointages suivent)
+    DELETE /api/people/{id}          retire une personne (photos archivées)
+    GET    /api/people/{id}/photo    miniature du visage
+    POST   /api/enrollments          enrôlement : 8 à 10 photos (caméra et/ou import)
+    POST   /api/check-face           contrôle qualité d'une image
+    GET    /api/logs                 pointages + statistiques du jour
+    GET    /health                   état du moteur (public : statut seul)
+    WS     /ws/detect                flux de reconnaissance
+    GET    /*                        application React (index.html)
 """
 
 import os
@@ -35,9 +39,9 @@ sys.path.insert(0, str(ROOT_DIR))  # accès au module partagé core/
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile, WebSocket  # noqa: E402
-from fastapi.responses import HTMLResponse, RedirectResponse, Response  # noqa: E402
+from fastapi.responses import FileResponse, PlainTextResponse, Response  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
-from fastapi.templating import Jinja2Templates  # noqa: E402
+from pydantic import BaseModel  # noqa: E402
 from starlette.middleware.sessions import SessionMiddleware  # noqa: E402
 
 import auth  # noqa: E402
@@ -104,8 +108,10 @@ app = FastAPI(title="FaceGuard — Contrôle d'accès IA", lifespan=lifespan)
 app.add_middleware(auth.AuthMiddleware)
 app.add_middleware(SessionMiddleware, secret_key=auth.SECRET_KEY, session_cookie="faceguard_session",
                    max_age=12 * 3600, same_site="strict", https_only=auth.SECURE_COOKIES)
-app.mount("/static", StaticFiles(directory=WEB_DIR / "static"), name="static")
-templates = Jinja2Templates(directory=WEB_DIR / "templates")
+# Application React compilée (frontend/ -> npm run build -> web/spa/).
+SPA_DIR = Path(os.getenv("FACE_SPA_DIR", WEB_DIR / "spa"))
+if (SPA_DIR / "assets").is_dir():
+    app.mount("/assets", StaticFiles(directory=SPA_DIR / "assets"), name="assets")
 
 
 TZ = local_tz(config.TIMEZONE)
@@ -145,77 +151,61 @@ def _dashboard_payload(limit: int = 100):
             "person_ids": {p.display_name: p.id for p in persons}}
 
 
-# --------------------------------------------------------------- connexion
-@app.get("/login", response_class=HTMLResponse)
-def login_page(request: Request, next: str = "/"):
-    if auth.is_authenticated(request):
-        return RedirectResponse(auth.safe_next(next), status_code=303)
-    return templates.TemplateResponse(request, "login.html", {"next": auth.safe_next(next), "error": None})
+# --------------------------------------------------------------- session
+class LoginBody(BaseModel):
+    password: str = ""
 
 
-@app.post("/login", response_class=HTMLResponse)
-def login(request: Request, password: str = Form(""), next: str = Form("/")):
+class RenameBody(BaseModel):
+    name: str
+
+
+@app.get("/api/session")
+def session_state(request: Request):
+    return {"authenticated": auth.is_authenticated(request)}
+
+
+@app.post("/api/session", status_code=204)
+def login(body: LoginBody, request: Request):
     ip = request.client.host if request.client else "?"
-    error, status = None, 200
     if auth.throttle.blocked(ip):
-        error, status = "Trop de tentatives. Réessayez dans quelques minutes.", 429
-    elif not auth.check_password(password):
+        raise HTTPException(status_code=429, detail="Trop de tentatives. Réessayez dans quelques minutes.")
+    if not auth.check_password(body.password):
         auth.throttle.record_failure(ip)
-        error, status = "Mot de passe incorrect.", 401
-    if error:
-        return templates.TemplateResponse(request, "login.html", {"next": auth.safe_next(next), "error": error},
-                                          status_code=status)
+        raise HTTPException(status_code=401, detail="Mot de passe incorrect.")
     auth.throttle.reset(ip)
     request.session.clear()
     request.session[auth.SESSION_KEY] = True
-    return RedirectResponse(auth.safe_next(next), status_code=303)
+    return Response(status_code=204)
 
 
-@app.post("/logout")
+@app.delete("/api/session", status_code=204)
 def logout(request: Request):
     request.session.clear()
-    return RedirectResponse("/login", status_code=303)
+    return Response(status_code=204)
 
 
-# ------------------------------------------------------------------- pages
-@app.get("/", response_class=HTMLResponse)
-def read_dashboard(request: Request):
-    # Les données initiales sont intégrées à la page (affichage immédiat),
-    # puis rafraîchies en direct par static/js/dashboard.js via /api/logs.
-    return templates.TemplateResponse(request, "dashboard.html", {"payload": _dashboard_payload()})
+# -------------------------------------------------------------- personnes
+@app.get("/api/config")
+def api_config():
+    return {"min_photos": MIN_PHOTOS, "max_photos": MAX_PHOTOS}
 
 
-@app.get("/scanner", response_class=HTMLResponse)
-def read_scanner(request: Request):
-    return templates.TemplateResponse(request, "scanner.html", {})
-
-
-@app.get("/register", response_class=HTMLResponse)
-def read_register(request: Request):
-    # Liste des personnes connues : la page signale qu'un nom existant recevra
-    # des photos supplémentaires au lieu de créer une nouvelle personne.
-    return templates.TemplateResponse(request, "register.html", {
-        "people": [p.display_name for p in _store().list_persons()],
-        "min_photos": MIN_PHOTOS, "max_photos": MAX_PHOTOS,
-    })
-
-
-@app.get("/people", response_class=HTMLResponse)
-def read_people(request: Request):
+@app.get("/api/people")
+def list_people():
     logs, _ = _repo().recent(300)
     last_seen = {}
     for l in _with_current_names(logs):  # logs triés du plus récent au plus ancien
         n = l.get("user_name")
         if n and n not in last_seen and not is_suspicious(l.get("liveness_status")):
             last_seen[n] = l.get("timestamp")
-    people = [{"id": p.id, "name": p.display_name, "count": p.embeddings, "last_seen": last_seen.get(p.display_name),
-               "has_photo": p.has_thumbnail or (config.DATASET_DIR / p.display_name).is_dir()}
-              for p in _store().list_persons()]
-    return templates.TemplateResponse(request, "people.html", {"people": people})
+    return [{"id": p.id, "name": p.display_name, "count": p.embeddings, "last_seen": last_seen.get(p.display_name),
+             "has_photo": p.has_thumbnail or (config.DATASET_DIR / p.display_name).is_dir()}
+            for p in _store().list_persons()]
 
 
 # --------------------------------------------------------------------- API
-@app.post("/register-user")
+@app.post("/api/enrollments")
 def register_user(name: str = Form(...), files: list[UploadFile] = File(...),
                   source: str = Form("camera")):
     """Enrôlement à partir de 8 à 10 photos : captures guidées (caméra) et/ou
@@ -332,8 +322,8 @@ def _person_dir(name: str):
     return folder if folder.resolve().parent == config.DATASET_DIR.resolve() else None
 
 
-@app.post("/people/{person_id}/delete")
-def delete_person(person_id: str, request: Request):
+@app.delete("/api/people/{person_id}")
+def delete_person(person_id: str):
     person = _person_or_404(person_id)
     name = person.display_name
     app.state.engine.remove_person(person_id)
@@ -344,18 +334,16 @@ def delete_person(person_id: str, request: Request):
         archive = config.ROOT_DIR / "dataset_archive"
         archive.mkdir(exist_ok=True)
         src.rename(archive / f"{name}_{time.strftime('%Y%m%d_%H%M%S')}")
-    if "application/json" in request.headers.get("accept", ""):
-        return {"status": "success", "message": f"{name} a été retiré(e) de la base."}
-    return RedirectResponse("/people", status_code=303)
+    return {"status": "success", "message": f"{name} a été retiré(e) de la base."}
 
 
 @app.post("/api/people/{person_id}/rename")
-def rename_person(person_id: str, name: str = Form(...)):
+def rename_person(person_id: str, body: RenameBody):
     """Renomme une personne. Son identifiant ne change pas : ses embeddings, sa
     miniature et ses pointages passés la suivent."""
     person = _person_or_404(person_id)
     try:
-        new_name = normalize_name(name)
+        new_name = normalize_name(body.name)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     old_dir, new_dir = _person_dir(person.display_name), _person_dir(new_name)
@@ -485,7 +473,7 @@ def _make_thumbnail(person: Person) -> bytes | None:
     return cv2.imencode(".jpg", crop, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()
 
 
-@app.get("/people/{person_id}/photo")
+@app.get("/api/people/{person_id}/photo")
 def person_photo(person_id: str):
     """Miniature du visage. Calculée une seule fois puis gardée en base locale
     (avant : recalculée à chaque redémarrage, dans un cache mémoire sans limite)."""
@@ -516,3 +504,17 @@ def health(request: Request):
 @app.websocket("/ws/detect")
 async def detect_faces(websocket: WebSocket):
     await websocket_endpoint(websocket, websocket.app.state.engine, websocket.app.state.repo)
+
+
+# --------------------------------------------------------- application React
+@app.get("/{path:path}", include_in_schema=False)
+def spa(path: str):
+    """Toutes les autres adresses (/, /scanner, /people...) renvoient l'application
+    React, qui gère la navigation. Elle ne contient aucune donnée : publique."""
+    if path.startswith(("api/", "ws/")):
+        raise HTTPException(status_code=404)
+    index = SPA_DIR / "index.html"
+    if not index.is_file():
+        return PlainTextResponse("Interface non compilée : cd frontend && npm ci && npm run build", status_code=503)
+    # Jamais en cache : index.html référence les fichiers compilés du moment.
+    return FileResponse(index, headers={"Cache-Control": "no-cache"})

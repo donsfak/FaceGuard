@@ -12,3 +12,6 @@ models
 conditions
 tests
 .github
+# Interface : recompilée dans l'image (étape node du Dockerfile)
+frontend/node_modules
+web/spa

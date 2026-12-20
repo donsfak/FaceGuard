@@ -146,3 +146,16 @@ def test_enrolement_camera_refuse_une_photo(client, engine, base_vectors):
     r = client.post("/api/check-face", files={"file": ("c.jpg", jpeg, "image/jpeg")}, data={"mode": "import"},
                     headers=ORIGIN)
     assert r.json()["status"] == "ok"
+
+
+def test_renommage_refuse_si_le_dossier_cible_existe(client, store):
+    from core import config
+
+    login(client)
+    alice = store.find_by_name("alice").id
+    (config.DATASET_DIR / "alice").mkdir(parents=True, exist_ok=True)
+    (config.DATASET_DIR / "Zoé").mkdir(parents=True, exist_ok=True)       # dossier laissé par un ancien encodage
+    r = client.post(f"/api/people/{alice}/rename", data={"name": "Zoé"}, headers=ORIGIN)
+    assert r.status_code == 409
+    assert store.get_person(alice).display_name == "alice"                # base inchangée
+    assert (config.DATASET_DIR / "alice").is_dir()

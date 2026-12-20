@@ -21,6 +21,7 @@ Routes :
     WS   /ws/detect             flux de reconnaissance
 """
 
+import os
 import sys
 import threading
 import time
@@ -91,7 +92,9 @@ async def lifespan(app: FastAPI):
         print(f"[POINTAGE] {restored} personne(s) déjà pointée(s) dans les "
               f"{config.ATTENDANCE_WINDOW_MINUTES:g} dernières minutes : pas de nouveau pointage avant la fin de la fenêtre.")
     threading.Thread(target=_startup_sync, args=(app.state.repo, store), daemon=True).start()
+    stop_sync = app.state.repo.start_background_sync()
     yield
+    stop_sync.set()
     store.close()
 
 
@@ -352,12 +355,23 @@ def rename_person(person_id: str, name: str = Form(...)):
     miniature et ses pointages passés la suivent."""
     person = _person_or_404(person_id)
     try:
-        renamed = app.state.engine.rename_person(person_id, name)
+        new_name = normalize_name(name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    old_dir, new_dir = _person_dir(person.display_name), _person_dir(new_name)
+    # Vérifié AVANT de toucher à la base : un dossier dataset/<nouveau nom>/ qui
+    # appartient à autre chose (photos laissées par le script d'encodage...) ferait
+    # échouer le renommage du dossier après coup et laisserait base et disque incohérents.
+    if (new_dir is not None and new_dir.exists() and old_dir is not None
+            and not (old_dir.exists() and os.path.samefile(old_dir, new_dir))):
+        raise HTTPException(status_code=409, detail=f"Le dossier dataset/{new_name}/ existe déjà : "
+                                                    "renommez-le ou archivez-le d'abord.")
+    try:
+        renamed = app.state.engine.rename_person(person_id, new_name)
     except NameTaken as exc:
         raise HTTPException(status_code=409, detail=f"« {exc} » est déjà le nom d'une autre personne.") from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    old_dir, new_dir = _person_dir(person.display_name), _person_dir(renamed.display_name)
     if old_dir is not None and new_dir is not None and old_dir.is_dir() and old_dir != new_dir:
         if new_dir.exists():
             # Seule la casse change sur un disque insensible à la casse (NTFS) : passage par un nom temporaire.

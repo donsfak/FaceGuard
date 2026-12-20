@@ -21,6 +21,9 @@ from core.store import LocalStore, Person
 from database import client as db_client
 
 SYNC_BATCH = 200
+# Renvoi périodique des pointages en attente : sans lui, après une coupure de
+# Supabase, ils ne repartaient qu'au pointage suivant (tableau de bord faux d'ici là).
+SYNC_INTERVAL_S = 30
 # Une ancienne base Supabase sans la table persons ni la colonne person_id
 # (docs/supabase_setup.sql d'avant) reste utilisable : les pointages y sont
 # envoyés sans identifiant de personne.
@@ -39,8 +42,12 @@ def _explain(exc) -> str:
 
 
 def _is_schema_error(exc) -> bool:
+    """Table ou colonne absente (ancien schéma). Une erreur RLS cite aussi la table
+    (« ... policy for table "persons" ») : elle ne doit pas passer pour un ancien schéma."""
     msg = str(exc)
-    return any(k in msg for k in ("persons", "person_id", "PGRST204", "PGRST205", "does not exist"))
+    if "42501" in msg or "row-level security" in msg:
+        return False
+    return any(k in msg for k in ("PGRST204", "PGRST205", "does not exist", "Could not find"))
 
 
 def supabase_status() -> str:
@@ -103,6 +110,24 @@ class Repository:
         row = self.store.add_attendance(user_name, liveness_status, confidence_score, person_id=person_id)
         self.sync()
         return row
+
+    def start_background_sync(self, interval_s: float = SYNC_INTERVAL_S) -> threading.Event:
+        """Lance un thread qui appelle sync() toutes les `interval_s` secondes.
+        Retourne l'événement à positionner pour l'arrêter."""
+        stop = threading.Event()
+
+        def loop():
+            while not stop.wait(interval_s):
+                try:
+                    sent = self.sync()
+                    if sent:
+                        print(f"[DB] {sent} pointage(s) en attente envoyé(s) à Supabase.")
+                except Exception as exc:  # ne jamais tuer le thread : on réessaiera
+                    print(f"[DB] Synchronisation périodique en échec : {exc}")
+
+        if self.client is not None:
+            threading.Thread(target=loop, name="supabase-sync", daemon=True).start()
+        return stop
 
     def sync(self) -> int:
         """Envoie à Supabase les pointages locaux pas encore synchronisés.

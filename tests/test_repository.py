@@ -56,3 +56,41 @@ def test_lecture_depuis_supabase(store):
     repo.record("Kadi", "VIVANT", 0.8)
     assert repo.recent()[1] == "Supabase"
     assert len(repo.since(datetime(2000, 1, 1, tzinfo=timezone.utc))) == 1
+
+
+def test_erreur_rls_n_est_pas_un_ancien_schema(store):
+    # Avec la clé « anon », PostgREST répond « ... policy for table "persons" » :
+    # ce n'est pas une table absente, le diagnostic doit parler de RLS.
+    class RlsSupabase(FakeSupabase):
+        def table(self, name):
+            q = super().table(name)
+
+            def refuse():
+                raise RuntimeError('42501 new row violates row-level security policy for table "persons"')
+            q.execute = refuse
+            return q
+
+    from database import client as db_client
+
+    repo = Repository(store, RlsSupabase())
+    repo.record("Kadi", "VIVANT", 0.8, person_id=person(store).id)
+    assert not repo.legacy_schema
+    assert "RLS" in db_client.STATUS
+    assert len(store.unsynced_attendance()) == 1
+
+
+def test_synchronisation_periodique_apres_coupure(store):
+    import time
+
+    sb, p = FakeSupabase(fail=True), person(store)
+    repo = Repository(store, sb)
+    repo.record("Kadi", "VIVANT", 0.8, person_id=p.id)       # Supabase coupé : reste en local
+    sb.fail = False                                          # le réseau revient, aucun nouveau pointage
+    stop = repo.start_background_sync(interval_s=0.05)
+    try:
+        deadline = time.time() + 2
+        while store.unsynced_attendance() and time.time() < deadline:
+            time.sleep(0.02)
+    finally:
+        stop.set()
+    assert store.unsynced_attendance() == [] and len(sb.tables["attendance_logs"]) == 1

@@ -3,7 +3,7 @@
 // reçoit la liste des visages (cadre, identité, score, vivacité) et les dessine.
 (() => {
   'use strict';
-  const { esc, avatar, fmtTime, isToday, toast, UNKNOWN, SPOOF } = window.FG;
+  const { esc, avatar, fmtTime, isToday, toast, toLogin, UNKNOWN, SPOOF } = window.FG;
 
   // --- Éléments -----------------------------------------------------------
   const $ = id => document.getElementById(id);
@@ -100,8 +100,9 @@
       if (!state.paused) setLive('ok', 'Analyse en direct');
       scheduleSend(0);
     };
-    ws.onclose = () => {
+    ws.onclose = ev => {
       state.wsOpen = false; state.waiting = false;
+      if (ev.code === 1008) { toLogin(); return; }   // session absente ou expirée
       state.reconnectAttempts++;
       const delay = Math.min(1000 * state.reconnectAttempts, 5000);
       setLive('down', `IA déconnectée — nouvelle tentative dans ${Math.round(delay / 1000)} s`);

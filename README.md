@@ -106,6 +106,26 @@ uvicorn app:app --host 127.0.0.1 --port 8001
 | `/scanner` | reconnaissance en direct (webcam du navigateur) |
 | `/register` | enrôlement d'une personne : 8 à 10 photos, caméra guidée et/ou import |
 | `/people` | personnes connues, retrait d'une personne |
+| `/login` | connexion de l'opérateur, exigée par toutes les autres pages |
+
+**Connexion** : la plateforme est réservée à l'opérateur. Définir son mot de passe dans
+`web/.env` (sinon un mot de passe temporaire est généré et affiché dans la console à chaque
+démarrage) :
+
+```
+FACEGUARD_ADMIN_PASSWORD=un-mot-de-passe-long
+FACEGUARD_SECRET_KEY=une-longue-chaine-aleatoire   # garde les sessions valides après un redémarrage
+FACEGUARD_SECURE_COOKIES=1                         # uniquement derrière HTTPS
+```
+
+La session est un cookie signé (HttpOnly, SameSite=Strict, 12 h). Les requêtes qui modifient
+des données doivent venir du site lui-même (protection CSRF), le flux WebSocket vérifie la
+session et l'origine, et 5 mots de passe faux en 5 minutes bloquent temporairement l'adresse IP.
+
+**Pointages** : une personne reconnue n'est pointée qu'une fois par fenêtre de 30 minutes
+(`FACE_ATTENDANCE_WINDOW_MINUTES`). Chaque tentative de fraude (photo, écran) crée une alerte,
+une seule par visage suivi. Les statistiques du tableau de bord portent sur toute la journée,
+dans le fuseau `FACE_TIMEZONE` (par défaut celui du serveur).
 
 **Enrôlement** : il faut entre **8 et 10 photos** par personne, obtenues de deux façons
 combinables :
@@ -145,14 +165,28 @@ HTTPS pour accéder à la caméra (sauf sur `localhost`).
 
 ```bash
 docker build -t faceguard -f web/Dockerfile .
-docker run -p 8001:8001 --env-file web/.env -v "$PWD/models:/app/models" -v "$PWD/dataset:/app/dataset" faceguard
+docker run -p 8001:8001 --env-file web/.env \
+  -v "$PWD/models:/app/models" -v "$PWD/dataset:/app/dataset" -v "$PWD/docs:/app/docs" faceguard
 ```
+
+L'image ne contient **aucune donnée biométrique** : `models/` et `dataset/` sont montés en
+volume, jamais copiés. Le serveur y tourne sous un utilisateur sans privilèges.
 
 ### Réglages
 
 Tous les paramètres sont dans `core/config.py` et peuvent être changés par variable
 d'environnement : `FACE_THRESHOLD`, `FACE_DET_SIZE`, `FACE_KNN_K`, `FACE_SMOOTHING`,
-`FACE_LIVENESS=0`, `FACE_USE_GPU=1`.
+`FACE_LIVENESS=0`, `FACE_USE_GPU=1`, `FACE_ATTENDANCE_WINDOW_MINUTES`, `FACE_TIMEZONE`.
+
+### Tests et qualité
+
+```bash
+pip install -r requirements-dev.txt   # sans insightface : les tests utilisent un faux détecteur
+ruff check .
+pytest
+```
+
+La CI GitHub (`.github/workflows/ci.yml`) lance les deux à chaque push et pull request.
 
 ## Organisation du code
 
@@ -163,7 +197,9 @@ core/                   cœur IA partagé par les scripts et le web
   tracking.py           suivi des visages, vote temporel, anti-spoofing
   drawing.py            affichage OpenCV (nom au-dessus du visage)
 src/                    01 capture · 02 encodage · 03 webcam · 04 évaluation
-web/                    FastAPI : app.py, engine/stream.py (WebSocket), database/, templates/, static/
+web/                    FastAPI : app.py, auth.py (connexion), engine/stream.py (WebSocket),
+                        engine/attendance.py (règles de pointage), database/, templates/, static/
+tests/                  tests pytest (moteur, suivi, pointages, API et sécurité)
 dataset/<personne>/     photos de référence (non versionnées : données personnelles)
 dataset_test_externe/   photos prises un autre jour, pour l'évaluation
 models/                 base d'embeddings (.npz)

@@ -5,6 +5,8 @@ Lancement (depuis le dossier web/) :
     uvicorn app:app --host 127.0.0.1 --port 8001
 
 Routes :
+    GET  /login, POST /login    connexion de l'opérateur (toutes les autres pages l'exigent)
+    POST /logout                déconnexion
     GET  /                      tableau de bord des pointages
     GET  /scanner               scanner temps réel (webcam du navigateur)
     GET  /register              enrôlement d'une personne (8 à 10 photos)
@@ -14,16 +16,14 @@ Routes :
     GET  /api/logs              pointages + statistiques en JSON (tableau de bord en direct)
     POST /api/check-face        contrôle qualité d'une image (caméra ou photo importée)
     GET  /people/{name}/photo   miniature du visage d'une personne
-    GET  /health                état du moteur
+    GET  /health                état du moteur (public : statut seul ; détails si connecté)
     WS   /ws/detect             flux de reconnaissance
 """
 
 import sys
 import time
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
 from pathlib import Path
-from typing import List
 
 WEB_DIR = Path(__file__).resolve().parent
 ROOT_DIR = WEB_DIR.parent
@@ -35,10 +35,19 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile, Web
 from fastapi.responses import HTMLResponse, RedirectResponse, Response  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 from fastapi.templating import Jinja2Templates  # noqa: E402
+from starlette.middleware.sessions import SessionMiddleware  # noqa: E402
 
+import auth  # noqa: E402
 from core import config  # noqa: E402
 from core.engine import FaceEngine, choose_consistent_faces, largest_face, normalize_name  # noqa: E402
-from database.crud import get_recent_logs, get_recent_logs_local, supabase_status  # noqa: E402
+from database.crud import (  # noqa: E402
+    get_logs_since,
+    get_logs_since_local,
+    get_recent_logs,
+    get_recent_logs_local,
+    supabase_status,
+)
+from engine.attendance import compute_stats, day_start_utc, is_suspicious, local_tz  # noqa: E402
 from engine.stream import websocket_endpoint  # noqa: E402
 
 # Quota d'un enrôlement : 8 à 10 photos, prises avec la caméra (poses guidées)
@@ -68,13 +77,16 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="FaceGuard — Contrôle d'accès IA", lifespan=lifespan)
+# Ordre important : le dernier middleware ajouté s'exécute en premier. La session
+# doit donc être ajoutée APRÈS AuthMiddleware pour être lue par lui.
+app.add_middleware(auth.AuthMiddleware)
+app.add_middleware(SessionMiddleware, secret_key=auth.SECRET_KEY, session_cookie="faceguard_session",
+                   max_age=12 * 3600, same_site="strict", https_only=auth.SECURE_COOKIES)
 app.mount("/static", StaticFiles(directory=WEB_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=WEB_DIR / "templates")
 
 
-def _is_suspicious(status) -> bool:
-    status = (status or "").upper()
-    return "SPOOF" in status or "FRAUDE" in status
+TZ = local_tz(config.TIMEZONE)
 
 
 def _load_logs(limit: int):
@@ -85,25 +97,52 @@ def _load_logs(limit: int):
         return get_recent_logs_local(limit=limit), "CSV local"
 
 
+def _load_today_logs():
+    start = day_start_utc(TZ)
+    try:
+        return get_logs_since(start)
+    except Exception:
+        return get_logs_since_local(start)
+
+
 def _dashboard_payload(limit: int = 100):
+    # Le journal affiche les `limit` derniers pointages, mais les statistiques
+    # portent sur TOUTE la journée (avant : sur ces `limit` lignes seulement).
     logs, source = _load_logs(limit)
-    today = datetime.now(timezone.utc).date().isoformat()
-    today_logs = [l for l in logs if str(l.get("timestamp", "")).startswith(today)]
-    present = sorted({l.get("user_name") for l in today_logs
-                      if l.get("user_name") and not _is_suspicious(l.get("liveness_status"))})
-    registered = sorted(app.state.engine.people())
-    return {
-        "source": source,
-        "supabase_status": supabase_status(),
-        "logs": logs,
-        "stats": {
-            "today": len(today_logs),
-            "present_today": present,
-            "absent_today": [p for p in registered if p not in present],
-            "registered": len(registered),
-            "alerts": sum(_is_suspicious(l.get("liveness_status")) for l in logs),
-        },
-    }
+    stats = compute_stats(_load_today_logs(), sorted(app.state.engine.people()))
+    return {"source": source, "supabase_status": supabase_status(), "logs": logs, "stats": stats}
+
+
+# --------------------------------------------------------------- connexion
+@app.get("/login", response_class=HTMLResponse)
+def login_page(request: Request, next: str = "/"):
+    if auth.is_authenticated(request):
+        return RedirectResponse(auth.safe_next(next), status_code=303)
+    return templates.TemplateResponse(request, "login.html", {"next": auth.safe_next(next), "error": None})
+
+
+@app.post("/login", response_class=HTMLResponse)
+def login(request: Request, password: str = Form(""), next: str = Form("/")):
+    ip = request.client.host if request.client else "?"
+    error, status = None, 200
+    if auth.throttle.blocked(ip):
+        error, status = "Trop de tentatives. Réessayez dans quelques minutes.", 429
+    elif not auth.check_password(password):
+        auth.throttle.record_failure(ip)
+        error, status = "Mot de passe incorrect.", 401
+    if error:
+        return templates.TemplateResponse(request, "login.html", {"next": auth.safe_next(next), "error": error},
+                                          status_code=status)
+    auth.throttle.reset(ip)
+    request.session.clear()
+    request.session[auth.SESSION_KEY] = True
+    return RedirectResponse(auth.safe_next(next), status_code=303)
+
+
+@app.post("/logout")
+def logout(request: Request):
+    request.session.clear()
+    return RedirectResponse("/login", status_code=303)
 
 
 # ------------------------------------------------------------------- pages
@@ -135,7 +174,7 @@ def read_people(request: Request):
     last_seen = {}
     for l in logs:  # logs triés du plus récent au plus ancien
         n = l.get("user_name")
-        if n and n not in last_seen and not _is_suspicious(l.get("liveness_status")):
+        if n and n not in last_seen and not is_suspicious(l.get("liveness_status")):
             last_seen[n] = l.get("timestamp")
     people = [{"name": n, "count": c, "last_seen": last_seen.get(n),
                "has_photo": (config.DATASET_DIR / n).is_dir()}
@@ -145,7 +184,7 @@ def read_people(request: Request):
 
 # --------------------------------------------------------------------- API
 @app.post("/register-user")
-def register_user(name: str = Form(...), files: List[UploadFile] = File(...),
+def register_user(name: str = Form(...), files: list[UploadFile] = File(...),
                   source: str = Form("camera")):
     """Enrôlement à partir de 8 à 10 photos : captures guidées (caméra) et/ou
     photos importées (galerie, appareil photo, dossier). Les fichiers envoyés
@@ -161,7 +200,7 @@ def register_user(name: str = Form(...), files: List[UploadFile] = File(...),
     try:
         clean_name = engine.canonical_name(normalize_name(name))
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not MIN_PHOTOS <= len(files) <= MAX_PHOTOS:
         raise HTTPException(status_code=400,
                             detail=f"Envoyez entre {MIN_PHOTOS} et {MAX_PHOTOS} photos ({len(files)} reçue(s)).")
@@ -373,7 +412,11 @@ def person_photo(name: str):
 
 
 @app.get("/health")
-def health():
+def health(request: Request):
+    # Public pour la supervision (Docker, load balancer), mais sans détail :
+    # le nombre de personnes ou le seuil ne regardent que l'opérateur connecté.
+    if not auth.is_authenticated(request):
+        return {"status": "ok"}
     engine: FaceEngine = app.state.engine
     people = engine.people()
     return {"status": "ok", "people": len(people), "embeddings": sum(people.values()),

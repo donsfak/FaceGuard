@@ -39,6 +39,14 @@ SMOOTHING = int(os.getenv("FACE_SMOOTHING", "15"))
 LIVENESS_ENABLED = os.getenv("FACE_LIVENESS", "1") == "1"
 LIVENESS_VAR_THRESHOLD = float(os.getenv("FACE_LIVENESS_VAR", "0.00007"))
 
+# --- Pointages ------------------------------------------------------------
+# Une personne n'est pointée qu'une fois par fenêtre (avant : toutes les 10 s,
+# soit 6 pointages pour une minute passée devant la caméra).
+ATTENDANCE_WINDOW_MINUTES = float(os.getenv("FACE_ATTENDANCE_WINDOW_MINUTES", "30"))
+# Fuseau horaire qui définit « aujourd'hui » dans le tableau de bord
+# (ex. "Africa/Abidjan"). Vide = fuseau du serveur.
+TIMEZONE = os.getenv("FACE_TIMEZONE", "")
+
 IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png")
 
 UNKNOWN_LABEL = "Inconnu"

@@ -8,9 +8,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from core import config  # noqa: E402
-
 from database import client as db_client  # noqa: E402
 from database.client import supabase  # noqa: E402
+from engine.attendance import parse_timestamp  # noqa: E402
 
 _csv_lock = threading.Lock()
 CSV_HEADER = ["timestamp", "user_name", "liveness_status", "confidence_score"]
@@ -104,3 +104,36 @@ def get_recent_logs_local(limit: int = 10):
         except ValueError:
             r["confidence_score"] = 0.0
     return rows
+
+
+# Plafond de sécurité : une journée normale en compte bien moins.
+MAX_DAY_ROWS = 5000
+
+
+def get_logs_since(start: datetime, limit: int = MAX_DAY_ROWS):
+    """Pointages depuis `start` (datetime avec fuseau), du plus récent au plus ancien."""
+    if supabase is None:
+        raise DatabaseUnavailable(db_client.STATUS)
+    try:
+        response = (supabase.table("attendance_logs").select("*")
+                    .gte("timestamp", start.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")).order("timestamp", desc=True)
+                    .limit(limit).execute())
+    except Exception as exc:
+        db_client.STATUS = _explain(exc)
+        raise
+    db_client.STATUS = "ok"
+    return response.data
+
+
+def get_logs_since_local(start: datetime, limit: int = MAX_DAY_ROWS):
+    """Équivalent hors-ligne de get_logs_since, sur le CSV local."""
+    path = config.RECOGNITION_LOG
+    if not path.exists():
+        return []
+    with _csv_lock, open(path, encoding="utf-8") as f:
+        rows = []
+        for r in csv.DictReader(f):
+            ts = parse_timestamp(r.get("timestamp"))
+            if r.get("user_name") and ts is not None and ts >= start:
+                rows.append(r)
+    return rows[-limit:][::-1]

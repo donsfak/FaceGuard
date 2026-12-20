@@ -7,3 +7,8 @@ dataset_test_externe
 dataset_archive
 docs
 web/.env
+# Données biométriques : montées en volume au lancement, jamais copiées dans l'image
+models
+conditions
+tests
+.github

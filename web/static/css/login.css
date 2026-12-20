@@ -1,0 +1,4 @@
+/* Page de connexion : une carte centrée, sans navigation. */
+.login-wrap { max-width: 400px; margin: 8vh auto 0; }
+.login-wrap .brand { margin-bottom: 28px; }
+.login-body { padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 18px; }

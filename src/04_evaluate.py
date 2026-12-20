@@ -239,9 +239,9 @@ def main():
         pn = np.array([p["person"] for p in ext_probes])
         cross = pe @ gal_emb.T
         same = pn[:, None] == np.array(gal_names)[None, :]
-        gen_ext, imp_ext = cross[same], cross[~same]
+        gen_ext = cross[same]
     else:
-        gen_ext = imp_ext = np.array([])
+        gen_ext = np.array([])
     thr = np.round(np.arange(0.10, 0.90, 0.01), 2)
     far, frr, eer_thr, eer = far_frr(gen, imp, thr)
     metrics["seuil"] = {"genuine_moyenne": round(float(gen.mean()), 3), "impostor_moyenne": round(float(imp.mean()), 3),

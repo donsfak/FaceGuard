@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=4">
+<link rel="stylesheet" href="/static/style.css?v=5">
 {% block extra_css %}{% endblock %}
 </head>
 <body>
@@ -38,17 +38,25 @@
     <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
     <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
     <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
   </defs>
 </svg>
 
 <a class="skip-link" href="#main">Aller au contenu</a>
-<div class="app-shell">
+<div class="app-shell {% block shell_class %}{% endblock %}">
+  {% block navigation %}
   <header class="mobile-topbar">
     <a class="brand" href="/">
       <span class="brand-mark" aria-hidden="true"><svg class="icon"><use href="#i-scan"/></svg></span>
       <span class="brand-name">FaceGuard</span>
     </a>
-    <span class="system-status compact" role="status"><span class="status-dot"></span><span class="system-status-text">…</span></span>
+    <span class="mobile-topbar-actions">
+      <span class="system-status compact" role="status"><span class="status-dot"></span><span class="system-status-text">…</span></span>
+      <form method="post" action="/logout">
+        <button type="submit" class="btn btn-ghost btn-icon" title="Se déconnecter" aria-label="Se déconnecter"><svg class="icon"><use href="#i-logout"/></svg></button>
+      </form>
+    </span>
   </header>
   <nav class="sidebar" aria-label="Navigation principale">
     <a class="brand" href="/">
@@ -64,11 +72,15 @@
       <a href="/register" class="nav-link {% block nav_register %}{% endblock %}"><svg class="icon"><use href="#i-user-plus"/></svg><span>Enrôler</span></a>
       <a href="/people" class="nav-link {% block nav_people %}{% endblock %}"><svg class="icon"><use href="#i-users"/></svg><span>Personnes</span></a>
     </div>
+    <form method="post" action="/logout" class="logout-form">
+      <button type="submit" class="btn btn-ghost btn-block"><svg class="icon"><use href="#i-logout"/></svg>Se déconnecter</button>
+    </form>
     <div class="system-status" role="status" aria-live="polite">
       <span class="status-dot"></span>
       <span class="system-status-text">Connexion au serveur…</span>
     </div>
   </nav>
+  {% endblock %}
 
   <main class="content" id="main" tabindex="-1">
     {% block content %}{% endblock %}
@@ -77,7 +89,7 @@
 
 <div class="toast-stack" id="toast-stack" aria-live="polite" aria-atomic="false"></div>
 
-<script src="/static/js/common.js?v=4"></script>
+<script src="/static/js/common.js?v=5"></script>
 {% block extra_js %}{% endblock %}
 </body>
 </html>

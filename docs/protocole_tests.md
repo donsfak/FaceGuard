@@ -77,8 +77,25 @@ Les 5 points obligatoires de la partie 7, à vérifier dans les conditions de la
 - [ ] Un cadre autour de chaque visage
 - [ ] Le fonctionnement est fluide (noter les FPS)
 
-Bonus anti-fraude : présenter la photo d'une personne connue sur un téléphone **immobile**.
-Elle doit passer en « FRAUDE ». Expliquer ensuite la limite : une photo qu'on bouge peut passer.
+Bonus anti-fraude : présenter la photo d'une personne connue sur un téléphone, **immobile
+puis en le bougeant, en l'inclinant et en le tournant**. Elle ne doit jamais être validée :
+le scanner reste sur « Tournez la tête » et aucun pointage n'est créé. Une vraie personne,
+elle, est validée dès qu'elle tourne la tête à gauche puis à droite. Expliquer la limite :
+une vidéo de la personne qui tourne la tête a du relief.
+
+## 5. Calibration de l'anti-fraude
+
+Photographier avec la webcam du poste, en présentant la fraude à la caméra
+(`python src/01_capture_dataset.py --name falibeta --dataset_dir conditions/fraude --raw`) :
+
+- une photo imprimée de chaque personne, puis la même photo affichée sur un téléphone et
+  sur un écran d'ordinateur, sous plusieurs angles et distances ;
+- ranger ces images dans `conditions/fraude/` (non versionné, données personnelles).
+
+Puis lancer `python scripts/calibrer_vivacite.py`. Le script donne le taux de fausse
+acceptation d'une photo bougée selon le seuil de relief (`FACE_LIVENESS_PARALLAX`), et les
+scores du modèle InsightFace sur les vrais visages et sur les fraudes (`FACE_LIVENESS_SPOOF`).
+Reporter les chiffres dans le rapport.
 
 Plan B si la salle est très sombre ou si l'anti-fraude gêne :
 `python src/03_recognize_webcam.py --no-liveness`, ou `FACE_LIVENESS=0` pour la plateforme web.

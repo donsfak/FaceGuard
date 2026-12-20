@@ -206,11 +206,18 @@
       ctx.textBaseline = 'middle';
       ctx.fillText(text, lx + pad, ly + lh / 2 + 1);
 
-      // Barre de progression de la vérification de vivacité, sous le cadre
+      // Barre de progression de la vérification de vivacité, sous le cadre,
+      // et consigne de l'épreuve active (« tournez la tête »)
       if (f.identity !== SPOOF && !f.is_real && f.liveness_progress != null) {
         const bw = x2 - x1, by = y2 + 6 * k;
         ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(x1, by, bw, 4 * k);
         ctx.fillStyle = C.pending; ctx.fillRect(x1, by, bw * f.liveness_progress, 4 * k);
+        if (f.liveness_hint) {
+          ctx.font = `600 ${Math.round(13 * k)}px Inter, system-ui, sans-serif`;
+          ctx.fillStyle = C.pending;
+          ctx.textBaseline = 'top';
+          ctx.fillText('↔ Tournez la tête', Math.max(0, Math.min(x1, W - ctx.measureText('↔ Tournez la tête').width)), by + 8 * k);
+        }
       }
 
       if (state.showKps) {
@@ -233,10 +240,13 @@
   function metaHtml(f) {
     const score = `${Math.round(f.similarity * 100)}%`;
     if (f.identity === SPOOF) return `<span class="badge badge-danger">Photo ou écran détecté</span>`;
-    if (f.identity === UNKNOWN) return `<span>Non enregistré(e) · meilleure ressemblance ${score}</span>`;
-    if (f.is_real) return `<span class="badge badge-ok">Vérifié</span><span>confiance ${score}</span>`;
+    const live = f.live_score != null ? ` · vivacité ${Math.round(f.live_score * 100)}%` : '';
+    if (f.identity === UNKNOWN) return `<span>Non enregistré(e) · meilleure ressemblance ${score}${live}</span>`;
+    if (f.is_real) return `<span class="badge badge-ok">Vérifié</span><span>confiance ${score}${live}</span>`;
     const p = Math.round((f.liveness_progress || 0) * 100);
-    return `<span>Vérification ${p}%</span></div><div class="progress-mini"><span style="width:${p}%"></span>`;
+    // Épreuve active : une photo ne peut pas tourner la tête (voir core/tracking.py).
+    const hint = f.liveness_hint ? esc(f.liveness_hint) : `Vérification ${p}%`;
+    return `<span>${hint}${live}</span></div><div class="progress-mini"><span style="width:${p}%"></span>`;
   }
   function renderFaces(faces) {
     faceCount.textContent = faces.length;
@@ -251,7 +261,7 @@
         fresh.className = 'face-item';
         fresh.dataset.key = key;
         fresh.dataset.identity = f.identity;
-        fresh.innerHTML = `${avatar(f.identity)}<div class="face-info"><span class="face-name">${esc(displayName(f))}</span><div class="face-meta"></div></div>`;
+        fresh.innerHTML = `${avatar(f.identity, { id: f.person_id })}<div class="face-info"><span class="face-name">${esc(displayName(f))}</span><div class="face-meta"></div></div>`;
         li ? li.replaceWith(fresh) : faceList.appendChild(fresh);
         li = fresh;
       }
@@ -268,14 +278,14 @@
     const time = fromHistory ? f.timestamp : new Date().toISOString();
     const li = document.createElement('li');
     li.className = 'event-item';
-    li.innerHTML = `${avatar(f.identity)}<div class="face-info"><span class="face-name">${esc(f.identity)}</span>
+    li.innerHTML = `${avatar(f.identity, { id: f.person_id })}<div class="face-info"><span class="face-name">${esc(f.identity)}</span>
       <span class="event-time">${fmtTime(time)} · ${Math.round(f.similarity * 100)}%</span></div>`;
     fromHistory ? eventList.appendChild(li) : eventList.prepend(li);
     while (eventList.children.length > 12) eventList.lastElementChild.remove();
     eventEmpty.hidden = true;
     if (fromHistory) return;
 
-    $('welcome-avatar').innerHTML = avatar(f.identity);
+    $('welcome-avatar').innerHTML = avatar(f.identity, { id: f.person_id });
     $('welcome-name').textContent = `Bonjour ${f.identity} !`;
     $('welcome-sub').textContent = `Pointage enregistré à ${fmtTime(time)}`;
     banner.classList.add('show');
@@ -289,7 +299,7 @@
       const { logs } = await r.json();
       logs.filter(l => isToday(l.timestamp) && !/SPOOF|FRAUDE/i.test(l.liveness_status || ''))
         .slice(0, 12)
-        .forEach(l => addEvent({ identity: l.user_name, similarity: Number(l.confidence_score) || 0, timestamp: l.timestamp }, { fromHistory: true }));
+        .forEach(l => addEvent({ identity: l.user_name, person_id: l.person_id, similarity: Number(l.confidence_score) || 0, timestamp: l.timestamp }, { fromHistory: true }));
     } catch { /* le journal se remplira en direct */ }
   }
 

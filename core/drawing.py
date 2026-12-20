@@ -38,8 +38,10 @@ def draw_result(frame, result, show_kps=True, show_liveness=True):
     cv2.putText(frame, label, (lx + 5, top + th + 4), FONT, 0.6, (20, 20, 20), 2, cv2.LINE_AA)
 
     if show_liveness and "liveness" in result:
-        (sw, _), _ = cv2.getTextSize(result["liveness"], FONT, 0.45, 1)
-        cv2.putText(frame, result["liveness"], (max(0, min(x1, frame.shape[1] - sw)), min(y2 + 18, frame.shape[0] - 4)),
+        # Police OpenCV sans accents : consigne de l'épreuve active en ASCII.
+        text = "Tournez la tete <->" if result.get("liveness_hint") else result["liveness"]
+        (sw, _), _ = cv2.getTextSize(text, FONT, 0.45, 1)
+        cv2.putText(frame, text, (max(0, min(x1, frame.shape[1] - sw)), min(y2 + 18, frame.shape[0] - 4)),
                     FONT, 0.45, color, 1, cv2.LINE_AA)
     if show_kps and result.get("kps"):
         for kx, ky in result["kps"]:

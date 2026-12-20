@@ -15,10 +15,9 @@ Usage :
 """
 
 import argparse
-import csv
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -26,14 +25,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import cv2  # noqa: E402
 
 from core import config  # noqa: E402
+from core.attendance import AttendanceGate  # noqa: E402
 from core.drawing import draw_hud, draw_result  # noqa: E402
 from core.engine import FaceEngine  # noqa: E402
+from core.store import LocalStore  # noqa: E402
 from core.tracking import FaceTracker  # noqa: E402
 
 
 def parse_args():
     p = argparse.ArgumentParser(description="Reconnaissance faciale temps réel")
-    p.add_argument("--encodings", type=Path, default=config.ENCODINGS_PATH)
+    p.add_argument("--db", type=Path, default=config.LOCAL_DB_PATH)
     p.add_argument("--threshold", type=float, default=config.THRESHOLD,
                    help="Similarité cosinus minimale (plus haut = plus strict)")
     p.add_argument("--knn-k", type=int, default=config.KNN_K)
@@ -47,19 +48,14 @@ def parse_args():
     return p.parse_args()
 
 
-def log_event(path: Path, name: str, sim: float, liveness: str):
-    new = not path.exists()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "a", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        if new:
-            w.writerow(["timestamp", "user_name", "liveness_status", "confidence_score"])
-        w.writerow([datetime.now(timezone.utc).isoformat(timespec="seconds"), name, liveness, f"{sim:.4f}"])
-
-
 def main():
     args = parse_args()
-    engine = FaceEngine(args.encodings, threshold=args.threshold, knn_k=args.knn_k,
+    # Pointages enregistrés dans la base locale : la plateforme web les enverra
+    # à Supabase à sa prochaine synchronisation.
+    store = LocalStore(args.db)
+    gate = AttendanceGate(window_seconds=config.ATTENDANCE_WINDOW_MINUTES * 60)
+    gate.restore(store)   # pas de second pointage si le script vient d'être relancé
+    engine = FaceEngine(store, threshold=args.threshold, knn_k=args.knn_k,
                         det_size=args.det_size, gpu=args.gpu)
     if not engine.names:
         sys.exit("[ERREUR] Base vide : lancez d'abord src/02_encode_faces.py")
@@ -72,7 +68,6 @@ def main():
     print("[INFO] q = quitter · s = capture · l = vivacité on/off")
     results, frame_idx = [], 0
     fps, last = 0.0, time.perf_counter()
-    last_logged = {}
 
     while True:
         ok, frame = cap.read()
@@ -82,11 +77,9 @@ def main():
 
         if frame_idx % args.process_every_n == 0:
             results = tracker.update(engine.analyze(frame))
-            now = time.time()
             for r in results:
-                if r["confirmed"] and now - last_logged.get(r["identity"], 0) > 10:
-                    last_logged[r["identity"]] = now
-                    log_event(config.RECOGNITION_LOG, r["identity"], r["similarity"], r["liveness"])
+                if r["confirmed"] and gate.should_log_entry(r["identity"]):
+                    store.add_attendance(r["identity"], r["liveness"], r["similarity"], person_id=r["person_id"])
         frame_idx += 1
 
         for r in results:

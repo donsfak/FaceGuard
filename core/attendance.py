@@ -1,6 +1,7 @@
 """
 Règles métier des pointages, sans dépendance à FastAPI ni à la base :
-elles sont donc testables seules (tests/test_attendance.py).
+elles sont donc testables seules (tests/test_attendance.py) et utilisées
+par la plateforme web comme par src/03_recognize_webcam.py.
 
   - AttendanceGate : décide si un passage doit créer un pointage
       * une personne reconnue : un pointage par fenêtre (30 min par défaut) ;
@@ -46,6 +47,26 @@ class AttendanceGate:
                 return False
             self._last_entry[name] = now
             return True
+
+    def restore(self, store, now: float | None = None) -> int:
+        """Recharge les pointages de la dernière fenêtre depuis la base locale.
+        Sans cela, un redémarrage du serveur oubliait qui venait d'être pointé
+        et la même personne était pointée une seconde fois. Retourne le nombre
+        de personnes restaurées."""
+        now = time.time() if now is None else now
+        start = datetime.fromtimestamp(now - self.window_seconds, tz=timezone.utc)
+        restored = 0
+        # attendance_since : du plus récent au plus ancien -> on garde le plus récent par personne.
+        for row in store.attendance_since(start):
+            if is_suspicious(row.get("liveness_status")):
+                continue
+            key = row.get("person_id") or row.get("user_name")
+            ts = parse_timestamp(row.get("timestamp"))
+            with self._lock:
+                if key and ts and key not in self._last_entry:
+                    self._last_entry[key] = ts.timestamp()
+                    restored += 1
+        return restored
 
     def should_log_spoof(self, track_id: int) -> bool:
         with self._lock:

@@ -35,10 +35,11 @@
   dialog.addEventListener('close', async () => {
     if (dialog.returnValue !== 'confirm' || !target) return;
     const name = target.dataset.delete;
+    const id = target.dataset.personId;
     const card = target.closest('.person-card');
     target.disabled = true;
     try {
-      const r = await fetch(`/people/${encodeURIComponent(name)}/delete`, { method: 'POST', headers: { Accept: 'application/json' } });
+      const r = await fetch(`/people/${encodeURIComponent(id)}/delete`, { method: 'POST', headers: { Accept: 'application/json' } });
       const data = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(data.detail || `Erreur serveur (${r.status})`);
       card.classList.add('removing');

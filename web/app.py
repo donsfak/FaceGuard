@@ -12,15 +12,18 @@ Routes :
     GET  /register              enrôlement d'une personne (8 à 10 photos)
     GET  /people                personnes connues du système
     POST /register-user         API d'enrôlement : 8 à 10 photos (caméra et/ou import)
-    POST /people/{name}/delete  retire une personne de la base
+    POST /people/{id}/delete    retire une personne de la base
+    POST /api/people/{id}/rename renomme une personne (embeddings et pointages la suivent)
     GET  /api/logs              pointages + statistiques en JSON (tableau de bord en direct)
     POST /api/check-face        contrôle qualité d'une image (caméra ou photo importée)
-    GET  /people/{name}/photo   miniature du visage d'une personne
+    GET  /people/{id}/photo     miniature du visage d'une personne
     GET  /health                état du moteur (public : statut seul ; détails si connecté)
     WS   /ws/detect             flux de reconnaissance
 """
 
+import os
 import sys
+import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -39,15 +42,13 @@ from starlette.middleware.sessions import SessionMiddleware  # noqa: E402
 
 import auth  # noqa: E402
 from core import config  # noqa: E402
+from core.attendance import compute_stats, day_start_utc, is_suspicious, local_tz  # noqa: E402
 from core.engine import FaceEngine, choose_consistent_faces, largest_face, normalize_name  # noqa: E402
-from database.crud import (  # noqa: E402
-    get_logs_since,
-    get_logs_since_local,
-    get_recent_logs,
-    get_recent_logs_local,
-    supabase_status,
-)
-from engine.attendance import compute_stats, day_start_utc, is_suspicious, local_tz  # noqa: E402
+from core.migration import migrate_if_needed  # noqa: E402
+from core.store import LocalStore, NameTaken, Person  # noqa: E402
+from database import client as db_client  # noqa: E402
+from database.crud import Repository, supabase_status  # noqa: E402
+from engine.stream import gate as stream_gate  # noqa: E402
 from engine.stream import websocket_endpoint  # noqa: E402
 
 # Quota d'un enrôlement : 8 à 10 photos, prises avec la caméra (poses guidées)
@@ -69,11 +70,32 @@ SAME_PERSON_MIN_SIM = 0.35
 DUPLICATE_SIM = 0.55
 
 
+def _startup_sync(repo: Repository, store: LocalStore):
+    """Au démarrage, en arrière-plan : copie les personnes dans Supabase et envoie
+    les pointages restés en attente (coupure réseau, script webcam hors ligne)."""
+    for person in store.list_persons(active_only=False):
+        repo.sync_person(person)
+    sent = repo.sync()
+    if sent:
+        print(f"[DB] {sent} pointage(s) en attente envoyé(s) à Supabase.")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    store = LocalStore(config.LOCAL_DB_PATH)
+    migrate_if_needed(store, config.ENCODINGS_PATH, config.RECOGNITION_LOG)
     # Le moteur (≈ 300 Mo de modèles) est chargé une seule fois au démarrage.
-    app.state.engine = FaceEngine()
+    app.state.engine = FaceEngine(store)
+    app.state.repo = Repository(store, db_client.supabase)
+    restored = stream_gate.restore(store)
+    if restored:
+        print(f"[POINTAGE] {restored} personne(s) déjà pointée(s) dans les "
+              f"{config.ATTENDANCE_WINDOW_MINUTES:g} dernières minutes : pas de nouveau pointage avant la fin de la fenêtre.")
+    threading.Thread(target=_startup_sync, args=(app.state.repo, store), daemon=True).start()
+    stop_sync = app.state.repo.start_background_sync()
     yield
+    stop_sync.set()
+    store.close()
 
 
 app = FastAPI(title="FaceGuard — Contrôle d'accès IA", lifespan=lifespan)
@@ -89,28 +111,38 @@ templates = Jinja2Templates(directory=WEB_DIR / "templates")
 TZ = local_tz(config.TIMEZONE)
 
 
-def _load_logs(limit: int):
-    """Supabase si disponible, sinon CSV local : le tableau de bord ne bloque jamais."""
-    try:
-        return get_recent_logs(limit=limit), "Supabase"
-    except Exception:
-        return get_recent_logs_local(limit=limit), "CSV local"
+def _store() -> LocalStore:
+    return app.state.engine.store
 
 
-def _load_today_logs():
-    start = day_start_utc(TZ)
-    try:
-        return get_logs_since(start)
-    except Exception:
-        return get_logs_since_local(start)
+def _repo() -> Repository:
+    return app.state.repo
+
+
+def _person_or_404(person_id: str) -> Person:
+    person = _store().get_person(person_id)
+    if person is None:
+        raise HTTPException(status_code=404, detail="Personne inconnue.")
+    return person
+
+
+def _with_current_names(logs: list[dict]) -> list[dict]:
+    """Affiche le nom ACTUEL de chaque personne : un pointage fait avant un
+    renommage suit la personne grâce à son identifiant."""
+    names = {p.id: p.display_name for p in _store().list_persons(active_only=False)}
+    return [{**l, "user_name": names.get(l.get("person_id"), l.get("user_name"))} for l in logs]
 
 
 def _dashboard_payload(limit: int = 100):
     # Le journal affiche les `limit` derniers pointages, mais les statistiques
     # portent sur TOUTE la journée (avant : sur ces `limit` lignes seulement).
-    logs, source = _load_logs(limit)
-    stats = compute_stats(_load_today_logs(), sorted(app.state.engine.people()))
-    return {"source": source, "supabase_status": supabase_status(), "logs": logs, "stats": stats}
+    logs, source = _repo().recent(limit)
+    today = _with_current_names(_repo().since(day_start_utc(TZ)))
+    persons = _store().list_persons()
+    stats = compute_stats(today, [p.display_name for p in persons])
+    return {"source": source, "supabase_status": supabase_status(), "logs": _with_current_names(logs), "stats": stats,
+            # nom -> identifiant : le tableau de bord affiche la miniature des présents et absents
+            "person_ids": {p.display_name: p.id for p in persons}}
 
 
 # --------------------------------------------------------------- connexion
@@ -163,22 +195,22 @@ def read_register(request: Request):
     # Liste des personnes connues : la page signale qu'un nom existant recevra
     # des photos supplémentaires au lieu de créer une nouvelle personne.
     return templates.TemplateResponse(request, "register.html", {
-        "people": sorted(app.state.engine.people()),
+        "people": [p.display_name for p in _store().list_persons()],
         "min_photos": MIN_PHOTOS, "max_photos": MAX_PHOTOS,
     })
 
 
 @app.get("/people", response_class=HTMLResponse)
 def read_people(request: Request):
-    logs, _ = _load_logs(300)
+    logs, _ = _repo().recent(300)
     last_seen = {}
-    for l in logs:  # logs triés du plus récent au plus ancien
+    for l in _with_current_names(logs):  # logs triés du plus récent au plus ancien
         n = l.get("user_name")
         if n and n not in last_seen and not is_suspicious(l.get("liveness_status")):
             last_seen[n] = l.get("timestamp")
-    people = [{"name": n, "count": c, "last_seen": last_seen.get(n),
-               "has_photo": (config.DATASET_DIR / n).is_dir()}
-              for n, c in app.state.engine.people().items()]
+    people = [{"id": p.id, "name": p.display_name, "count": p.embeddings, "last_seen": last_seen.get(p.display_name),
+               "has_photo": p.has_thumbnail or (config.DATASET_DIR / p.display_name).is_dir()}
+              for p in _store().list_persons()]
     return templates.TemplateResponse(request, "people.html", {"people": people})
 
 
@@ -237,7 +269,8 @@ def register_user(name: str = Form(...), files: list[UploadFile] = File(...),
             embeddings.append(emb)
             kept.append((img, src))
 
-    existing_count = engine.people().get(clean_name, 0)
+    existing = _store().find_by_name(clean_name)
+    existing_count = existing.embeddings if existing else 0
     minimum = MIN_VALID_PHOTOS
     if len(embeddings) < minimum:
         raise HTTPException(
@@ -251,7 +284,7 @@ def register_user(name: str = Form(...), files: list[UploadFile] = File(...),
 
     if existing_count:
         # Ajout à une personne existante : les photos doivent lui ressembler.
-        sim_to_profile = engine.similarity_to_person(mean, clean_name)
+        sim_to_profile = engine.similarity_to_person(mean, existing.id)
         if sim_to_profile < SAME_PERSON_MIN_SIM:
             raise HTTPException(
                 status_code=409,
@@ -260,10 +293,10 @@ def register_user(name: str = Form(...), files: list[UploadFile] = File(...),
             )
     else:
         # Nouvelle personne : ce visage n'est pas déjà enregistré sous un autre nom.
-        existing, sim = engine.identify(mean)
-        if existing != config.UNKNOWN_LABEL and existing != clean_name and sim >= DUPLICATE_SIM:
-            raise HTTPException(status_code=409, detail=f"Ce visage est déjà enregistré sous le nom « {existing} » "
-                                                        f"(similarité {sim:.2f}).")
+        match = engine.match(mean)
+        if match.person_id is not None and match.similarity >= DUPLICATE_SIM:
+            raise HTTPException(status_code=409, detail=f"Ce visage est déjà enregistré sous le nom « {match.name} » "
+                                                        f"(similarité {match.similarity:.2f}).")
 
     # Les photos sont aussi rangées dans dataset/<nom>/ : un ré-encodage complet
     # (src/02_encode_faces.py) conservera donc les personnes enrôlées via le web.
@@ -273,8 +306,9 @@ def register_user(name: str = Form(...), files: list[UploadFile] = File(...),
     for i, (img, src) in enumerate(kept):
         cv2.imwrite(str(person_dir / f"{clean_name}_{src}_{stamp}_{i}.jpg"), img)
 
-    engine.add_person(clean_name, embeddings)  # sauvegarde .npz + mise à jour FAISS à chaud
-    _thumb_cache.pop(clean_name, None)
+    # Une seule transaction en base locale, puis mise à jour de l'index FAISS à chaud.
+    person = engine.add_person(clean_name, embeddings, source="web")
+    _repo().sync_person(person)
     total = existing_count + len(embeddings)
     if existing_count:
         message = f"{len(embeddings)} photo(s) ajoutée(s) au profil de {clean_name} ({total} au total)."
@@ -282,6 +316,7 @@ def register_user(name: str = Form(...), files: list[UploadFile] = File(...),
         message = f"{clean_name} enrôlé(e) avec succès ({len(embeddings)}/{len(files)} photos validées)."
     return {
         "status": "success",
+        "person_id": person.id,
         "name": clean_name,
         "added": len(embeddings),
         "total": total,
@@ -291,21 +326,62 @@ def register_user(name: str = Form(...), files: list[UploadFile] = File(...),
     }
 
 
-@app.post("/people/{name}/delete")
-def delete_person(name: str, request: Request):
-    engine: FaceEngine = app.state.engine
-    _thumb_cache.pop(name, None)
-    if engine.remove_person(name) == 0:
-        raise HTTPException(status_code=404, detail="Personne inconnue.")
+def _person_dir(name: str):
+    """dataset/<nom>/, ou None si le nom sortirait du dossier dataset."""
+    folder = config.DATASET_DIR / name
+    return folder if folder.resolve().parent == config.DATASET_DIR.resolve() else None
+
+
+@app.post("/people/{person_id}/delete")
+def delete_person(person_id: str, request: Request):
+    person = _person_or_404(person_id)
+    name = person.display_name
+    app.state.engine.remove_person(person_id)
+    _repo().delete_person(person_id)
     # On archive le dossier photo plutôt que de le supprimer.
-    src = config.DATASET_DIR / name
-    if src.is_dir() and src.resolve().parent == config.DATASET_DIR.resolve():
+    src = _person_dir(name)
+    if src is not None and src.is_dir():
         archive = config.ROOT_DIR / "dataset_archive"
         archive.mkdir(exist_ok=True)
         src.rename(archive / f"{name}_{time.strftime('%Y%m%d_%H%M%S')}")
     if "application/json" in request.headers.get("accept", ""):
         return {"status": "success", "message": f"{name} a été retiré(e) de la base."}
     return RedirectResponse("/people", status_code=303)
+
+
+@app.post("/api/people/{person_id}/rename")
+def rename_person(person_id: str, name: str = Form(...)):
+    """Renomme une personne. Son identifiant ne change pas : ses embeddings, sa
+    miniature et ses pointages passés la suivent."""
+    person = _person_or_404(person_id)
+    try:
+        new_name = normalize_name(name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    old_dir, new_dir = _person_dir(person.display_name), _person_dir(new_name)
+    # Vérifié AVANT de toucher à la base : un dossier dataset/<nouveau nom>/ qui
+    # appartient à autre chose (photos laissées par le script d'encodage...) ferait
+    # échouer le renommage du dossier après coup et laisserait base et disque incohérents.
+    if (new_dir is not None and new_dir.exists() and old_dir is not None
+            and not (old_dir.exists() and os.path.samefile(old_dir, new_dir))):
+        raise HTTPException(status_code=409, detail=f"Le dossier dataset/{new_name}/ existe déjà : "
+                                                    "renommez-le ou archivez-le d'abord.")
+    try:
+        renamed = app.state.engine.rename_person(person_id, new_name)
+    except NameTaken as exc:
+        raise HTTPException(status_code=409, detail=f"« {exc} » est déjà le nom d'une autre personne.") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if old_dir is not None and new_dir is not None and old_dir.is_dir() and old_dir != new_dir:
+        if new_dir.exists():
+            # Seule la casse change sur un disque insensible à la casse (NTFS) : passage par un nom temporaire.
+            tmp = old_dir.with_name(f"{old_dir.name}.renommage")
+            old_dir.rename(tmp)
+            old_dir = tmp
+        old_dir.rename(new_dir)
+    _repo().sync_person(renamed)
+    return {"status": "success", "person_id": renamed.id, "name": renamed.display_name,
+            "message": f"{person.display_name} s'appelle maintenant {renamed.display_name}."}
 
 
 @app.get("/api/logs")
@@ -362,53 +438,67 @@ def check_face(file: UploadFile = File(...), mode: str = Form("camera")):
                      else "Visage trop sombre : ajoutez de la lumière face à vous.", face)
     if crop.size and cv2.Laplacian(crop, cv2.CV_64F).var() < 25:
         return reply("blurry", "Photo floue." if imported else "Image floue : restez immobile un instant.", face)
+    if not imported:
+        # Enrôlement par la caméra : on refuse d'enregistrer une photo ou un écran
+        # présenté à la place d'un vrai visage. (Les photos importées sont des
+        # photos par définition : ce contrôle ne s'y applique pas.)
+        live = engine.live_score(frame, face)
+        if live is not None and live < config.LIVENESS_SPOOF_THRESHOLD:
+            return reply("spoof", "Photo ou écran détecté : présentez votre vrai visage à la caméra.", face,
+                         live_score=round(live, 3))
     name, sim = engine.identify(face.normed_embedding)
     known = None if name == config.UNKNOWN_LABEL else name
     return reply("ok", "Photo exploitable." if imported else "Parfait, ne bougez plus.", face,
                  known_as=known, similarity=round(sim, 3), background_faces=background)
 
 
-_thumb_cache: dict[str, bytes] = {}
+def _make_thumbnail(person: Person) -> bytes | None:
+    """Miniature 160x160 du visage, prise dans dataset/<nom>/. On choisit le visage le
+    plus proche du profil moyen de la personne : « le plus grand visage » montrait
+    parfois quelqu'un d'autre (personne en arrière-plan)."""
+    engine: FaceEngine = app.state.engine
+    folder = _person_dir(person.display_name)
+    centroid = engine.person_centroid(person.id)
+    if folder is None or not folder.is_dir() or centroid is None:
+        return None
+    photos = sorted(p for p in folder.iterdir() if p.suffix.lower() in config.IMAGE_EXTENSIONS)
+    best, best_score = None, -1.0
+    for path in photos[:10]:
+        img = cv2.imread(str(path))
+        if img is None:
+            continue
+        for face in engine.detect(img):
+            score = float(face.normed_embedding @ centroid)
+            if score > best_score:
+                best, best_score = (img, face), score
+        if best_score > 0.75:  # assez ressemblant : inutile de continuer
+            break
+    if best is None or best_score < 0.3:
+        return None
+    img, face = best
+    x1, y1, x2, y2 = (int(v) for v in face.bbox)
+    m = int(0.35 * (x2 - x1))
+    crop = img[max(0, y1 - m):y2 + m, max(0, x1 - m):x2 + m]
+    side = min(crop.shape[:2])
+    cy, cx = crop.shape[0] // 2, crop.shape[1] // 2
+    crop = cv2.resize(crop[cy - side // 2:cy + side // 2, cx - side // 2:cx + side // 2], (160, 160))
+    return cv2.imencode(".jpg", crop, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()
 
 
-@app.get("/people/{name}/photo")
-def person_photo(name: str):
-    """Miniature du visage d'une personne (première photo de dataset/<nom>/, recadrée)."""
-    if name not in app.state.engine.people():
+@app.get("/people/{person_id}/photo")
+def person_photo(person_id: str):
+    """Miniature du visage. Calculée une seule fois puis gardée en base locale
+    (avant : recalculée à chaque redémarrage, dans un cache mémoire sans limite)."""
+    person = _person_or_404(person_id)
+    jpeg = _store().get_thumbnail(person_id)
+    if jpeg is None:
+        # b"" mémorise « aucun visage exploitable » : sans cela, chaque affichage
+        # relancerait la détection sur 10 photos.
+        jpeg = _make_thumbnail(person) or b""
+        _store().set_thumbnail(person_id, jpeg)
+    if not jpeg:
         raise HTTPException(status_code=404)
-    if name not in _thumb_cache:
-        folder = config.DATASET_DIR / name
-        if folder.resolve().parent != config.DATASET_DIR.resolve() or not folder.is_dir():
-            raise HTTPException(status_code=404)
-        photos = sorted(p for p in folder.iterdir() if p.suffix.lower() in config.IMAGE_EXTENSIONS)
-        # On choisit le visage le plus proche du profil moyen de la personne dans la base :
-        # "le plus grand visage" montrait parfois quelqu'un d'autre (personne en arrière-plan).
-        engine: FaceEngine = app.state.engine
-        with engine._db_lock:
-            vecs = engine.encodings[[i for i, n in enumerate(engine.names) if n == name]]
-        centroid = vecs.mean(axis=0) / np.linalg.norm(vecs.mean(axis=0))
-        best, best_score = None, -1.0
-        for path in photos[:10]:
-            img = cv2.imread(str(path))
-            if img is None:
-                continue
-            for face in engine.detect(img):
-                score = float(face.normed_embedding @ centroid)
-                if score > best_score:
-                    best, best_score = (img, face), score
-            if best_score > 0.75:  # assez ressemblant : inutile de continuer
-                break
-        if best is None or best_score < 0.3:
-            raise HTTPException(status_code=404)
-        img, face = best
-        x1, y1, x2, y2 = (int(v) for v in face.bbox)
-        m = int(0.35 * (x2 - x1))
-        crop = img[max(0, y1 - m):y2 + m, max(0, x1 - m):x2 + m]
-        side = min(crop.shape[:2])
-        cy, cx = crop.shape[0] // 2, crop.shape[1] // 2
-        crop = cv2.resize(crop[cy - side // 2:cy + side // 2, cx - side // 2:cx + side // 2], (160, 160))
-        _thumb_cache[name] = cv2.imencode(".jpg", crop, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()
-    return Response(_thumb_cache[name], media_type="image/jpeg", headers={"Cache-Control": "max-age=300"})
+    return Response(jpeg, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=300"})
 
 
 @app.get("/health")
@@ -418,11 +508,11 @@ def health(request: Request):
     if not auth.is_authenticated(request):
         return {"status": "ok"}
     engine: FaceEngine = app.state.engine
-    people = engine.people()
-    return {"status": "ok", "people": len(people), "embeddings": sum(people.values()),
+    people = _store().list_persons()
+    return {"status": "ok", "people": len(people), "embeddings": sum(p.embeddings for p in people),
             "threshold": engine.threshold, "knn_k": engine.knn_k, "supabase": supabase_status()}
 
 
 @app.websocket("/ws/detect")
 async def detect_faces(websocket: WebSocket):
-    await websocket_endpoint(websocket, websocket.app.state.engine)
+    await websocket_endpoint(websocket, websocket.app.state.engine, websocket.app.state.repo)

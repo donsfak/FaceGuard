@@ -1,7 +1,7 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from engine.attendance import AttendanceGate, compute_stats, day_start_utc, parse_timestamp
+from core.attendance import AttendanceGate, compute_stats, day_start_utc, parse_timestamp
 
 
 def test_une_personne_est_pointee_une_fois_par_fenetre():
@@ -11,6 +11,21 @@ def test_une_personne_est_pointee_une_fois_par_fenetre():
     assert not gate.should_log_entry("alice", now=1799)
     assert gate.should_log_entry("bob", now=10)              # chaque personne a sa fenêtre
     assert gate.should_log_entry("alice", now=1800)
+
+
+def test_fenetre_conservee_apres_redemarrage(store):
+    # Bug constaté en conditions réelles : pointé à 22:10, serveur redémarré,
+    # pointé de nouveau à 22:16 malgré la fenêtre de 30 min.
+    now = datetime.now(timezone.utc)
+    store.add_attendance("falibeta", "VIVANT", 0.67, person_id=None,
+                         timestamp=(now - timedelta(minutes=6)).isoformat(timespec="seconds"))
+    store.add_attendance("kadi", "VIVANT", 0.8, timestamp=(now - timedelta(minutes=45)).isoformat(timespec="seconds"))
+    store.add_attendance("oyetola", "SPOOF (Photo)", 0.4, timestamp=now.isoformat(timespec="seconds"))
+    gate = AttendanceGate(window_seconds=1800)                # « nouveau » serveur
+    assert gate.restore(store) == 1
+    assert not gate.should_log_entry("falibeta")              # encore dans la fenêtre
+    assert gate.should_log_entry("kadi")                      # fenêtre écoulée
+    assert gate.should_log_entry("oyetola")                   # une alerte n'est pas un pointage
 
 
 def test_une_fraude_ne_cree_qu_une_alerte_par_piste():
@@ -48,14 +63,8 @@ def test_statistiques_sur_toute_la_journee():
     assert stats["registered"] == 3
 
 
-def test_lecture_csv_du_jour_seulement():
-    from core import config
-    from database.crud import get_logs_since_local, log_attendance
-
-    config.RECOGNITION_LOG.parent.mkdir(parents=True, exist_ok=True)
-    config.RECOGNITION_LOG.write_text(
-        "timestamp,user_name,liveness_status,confidence_score\n"
-        "2020-01-01T08:00:00+00:00,alice,VIVANT,0.9\n", encoding="utf-8")
-    log_attendance("bob", "VIVANT", 0.8)
-    rows = get_logs_since_local(day_start_utc(ZoneInfo("Europe/Paris")))
+def test_pointages_du_jour_seulement(store):
+    store.add_attendance("alice", "VIVANT", 0.9, timestamp="2020-01-01T08:00:00+00:00")
+    store.add_attendance("bob", "VIVANT", 0.8)
+    rows = store.attendance_since(day_start_utc(ZoneInfo("Europe/Paris")))
     assert [r["user_name"] for r in rows] == ["bob"]

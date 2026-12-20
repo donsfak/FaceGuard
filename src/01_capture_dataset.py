@@ -73,7 +73,7 @@ def main():
     person_dir.mkdir(parents=True, exist_ok=True)
     index = next_index(person_dir, name)
 
-    engine = FaceEngine(encodings_path=None, det_size=320)
+    engine = FaceEngine(det_size=320)
     cap = cv2.VideoCapture(args.camera)
     if not cap.isOpened():
         sys.exit("[ERREUR] Webcam inaccessible (déjà utilisée par une autre application ?)")

@@ -17,9 +17,13 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 DATASET_DIR = Path(os.getenv("FACE_DATASET_DIR", ROOT_DIR / "dataset"))
 TEST_DATASET_DIR = Path(os.getenv("FACE_TEST_DATASET_DIR", ROOT_DIR / "dataset_test_externe"))
 MODELS_DIR = Path(os.getenv("FACE_MODELS_DIR", ROOT_DIR / "models"))
+# Base locale : personnes, embeddings (biométrie, reste sur cette machine), pointages.
+LOCAL_DB_PATH = Path(os.getenv("FACE_LOCAL_DB_PATH", MODELS_DIR / "faceguard.sqlite3"))
+# Ancienne base .npz : importée automatiquement dans LOCAL_DB_PATH si celle-ci est vide.
 ENCODINGS_PATH = Path(os.getenv("FACE_ENCODINGS_PATH", MODELS_DIR / "encodings_arcface.npz"))
 DOCS_DIR = Path(os.getenv("FACE_DOCS_DIR", ROOT_DIR / "docs"))
 UNKNOWN_DIR = DOCS_DIR / "unknown_faces"
+# Ancien journal CSV des pointages : importé avec la base .npz.
 RECOGNITION_LOG = DOCS_DIR / "recognition_log.csv"
 
 # --- Modèle ---------------------------------------------------------------
@@ -37,7 +41,22 @@ KNN_K = int(os.getenv("FACE_KNN_K", "3"))
 # --- Suivi temporel / anti-spoofing ---------------------------------------
 SMOOTHING = int(os.getenv("FACE_SMOOTHING", "15"))
 LIVENESS_ENABLED = os.getenv("FACE_LIVENESS", "1") == "1"
-LIVENESS_VAR_THRESHOLD = float(os.getenv("FACE_LIVENESS_VAR", "0.00007"))
+# 1) Relief (épreuve active « tournez la tête ») : position du nez dans le repère
+#    (yeux, bouche). Constante pour une photo plate quoi qu'on en fasse, elle varie
+#    quand une vraie tête tourne. Mesuré (scripts/calibrer_vivacite.py) sur 6 visages
+#    x 3000 fenêtres de 20 images d'une photo bougée dans tous les sens : acceptée à
+#    tort dans 3.6 % des fenêtres au seuil 0.25, 0.02 % à 0.35, 0 % à 0.40 (le pire
+#    cas est un petit visage flou). Une vraie tête qui tourne : amplitude 0.5 à 0.85.
+LIVENESS_PARALLAX = float(os.getenv("FACE_LIVENESS_PARALLAX", "0.40"))      # étendue 10e-90e centile
+LIVENESS_PARALLAX_WINDOW = int(os.getenv("FACE_LIVENESS_PARALLAX_WINDOW", "20"))  # images observées
+# 2) Modèle d'InsightFace (liveness.onnx) en VETO seulement : sur une image webcam
+#    (visage ~100 px, JPEG), il a donné 0.91 à une photo sur téléphone contre 0.95
+#    à un vrai visage — inutilisable comme juge, utile contre les fraudes grossières.
+#    Décision sur la médiane des N dernières images (17 % des vrais visages du
+#    dataset passent sous 0.95 sur une image seule).
+LIVENESS_MODEL = os.getenv("FACE_LIVENESS_MODEL", "1") == "1"
+LIVENESS_WINDOW = int(os.getenv("FACE_LIVENESS_WINDOW", "7"))
+LIVENESS_SPOOF_THRESHOLD = float(os.getenv("FACE_LIVENESS_SPOOF", "0.50"))  # médiane <  : fraude
 
 # --- Pointages ------------------------------------------------------------
 # Une personne n'est pointée qu'une fois par fenêtre (avant : toutes les 10 s,

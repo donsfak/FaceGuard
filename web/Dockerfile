@@ -17,6 +17,9 @@ RUN pip install --no-cache-dir -r /app/web/requirements.txt
 
 # Pré-téléchargement des modèles buffalo_l dans l'image (sinon ~280 Mo au 1er démarrage)
 RUN python -c "from insightface.app import FaceAnalysis; FaceAnalysis(name='buffalo_l', allowed_modules=['detection','recognition'], providers=['CPUExecutionProvider'])"
+# Modèle de vivacité (veto anti-fraude, 1,5 Mo, SHA-256 vérifié) : sans lui, un
+# conteneur hors ligne démarrerait sans veto.
+RUN python -c "from insightface.addons.catalog import ensure_addon; ensure_addon('liveness')"
 
 COPY core /app/core
 COPY web /app/web

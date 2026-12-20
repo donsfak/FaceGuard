@@ -7,13 +7,23 @@ PASSWORD = "mot-de-passe-de-test"
 
 
 @pytest.fixture
-def client(engine):
+def supabase():
+    from conftest import FakeSupabase
+
+    return FakeSupabase()
+
+
+@pytest.fixture
+def client(engine, store, supabase):
     import app as web_app
 
     import auth
+    from database.crud import Repository
 
     auth.throttle._failures.clear()
-    web_app.app.state.engine = engine        # TestClient sans « with » : le vrai modèle n'est pas chargé
+    # TestClient sans « with » : le vrai modèle n'est pas chargé (pas de lifespan).
+    web_app.app.state.engine = engine
+    web_app.app.state.repo = Repository(store, supabase)
     return TestClient(web_app.app)
 
 
@@ -56,12 +66,39 @@ def test_trop_d_essais_bloque(client):
     assert login(client).status_code == 429
 
 
-def test_csrf_requete_d_un_autre_site_refusee(client):
+def test_csrf_requete_d_un_autre_site_refusee(client, store):
     login(client)
-    assert client.post("/people/alice/delete").status_code == 403                       # sans Origin
-    assert client.post("/people/alice/delete", headers={"origin": "http://pirate.example"}).status_code == 403
-    r = client.post("/people/alice/delete", headers={**ORIGIN, "accept": "application/json"})
+    alice = store.find_by_name("alice").id
+    assert client.post(f"/people/{alice}/delete").status_code == 403                       # sans Origin
+    assert client.post(f"/people/{alice}/delete", headers={"origin": "http://pirate.example"}).status_code == 403
+    r = client.post(f"/people/{alice}/delete", headers={**ORIGIN, "accept": "application/json"})
     assert r.status_code == 200
+    assert store.get_person(alice) is None
+
+
+def test_suppression_personne_inconnue(client):
+    login(client)
+    assert client.post("/people/inexistant/delete", headers=ORIGIN).status_code == 404
+
+
+def test_renommage_garde_l_historique(client, store, supabase):
+    login(client)
+    alice = store.find_by_name("alice").id
+    client.app.state.repo.record("alice", "VIVANT", 0.9, person_id=alice)    # pointage avant le renommage
+    r = client.post(f"/api/people/{alice}/rename", data={"name": "Alice Kouamé"}, headers=ORIGIN)
+    assert r.status_code == 200 and r.json()["person_id"] == alice
+    assert supabase.tables["persons"][alice]["display_name"] == "Alice Kouamé"
+    # Le pointage d'avant le renommage s'affiche sous le nouveau nom.
+    data = client.get("/api/logs").json()
+    assert data["stats"]["present_today"] == ["Alice Kouamé"]
+    assert data["person_ids"]["Alice Kouamé"] == alice
+
+
+def test_renommage_refuse_un_nom_pris(client, store):
+    login(client)
+    alice = store.find_by_name("alice").id
+    r = client.post(f"/api/people/{alice}/rename", data={"name": "BOB"}, headers=ORIGIN)
+    assert r.status_code == 409
 
 
 def test_websocket_refuse_sans_session(client):
@@ -88,3 +125,37 @@ def test_logout(client):
     login(client)
     client.post("/logout", headers=ORIGIN)
     assert client.get("/api/logs").status_code == 401
+
+
+def test_enrolement_camera_refuse_une_photo(client, engine, base_vectors):
+    import cv2
+    import numpy as np
+    from conftest import FakeFace
+    from test_liveness import FakeLiveness
+
+    login(client)
+    img = np.full((480, 640, 3), 128, np.uint8)
+    cv2.putText(img, "x" * 30, (20, 240), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 0), 2)   # texture : pas « floue »
+    jpeg = cv2.imencode(".jpg", img)[1].tobytes()
+    engine.app.faces = [FakeFace(base_vectors["alice"], bbox=(200, 100, 400, 360))]
+    engine.liveness = FakeLiveness({"status": "ok", "live_score": 0.1})
+    r = client.post("/api/check-face", files={"file": ("c.jpg", jpeg, "image/jpeg")}, data={"mode": "camera"},
+                    headers=ORIGIN)
+    assert r.json()["status"] == "spoof"
+    # Photo importée : par définition une photo, le contrôle ne s'applique pas.
+    r = client.post("/api/check-face", files={"file": ("c.jpg", jpeg, "image/jpeg")}, data={"mode": "import"},
+                    headers=ORIGIN)
+    assert r.json()["status"] == "ok"
+
+
+def test_renommage_refuse_si_le_dossier_cible_existe(client, store):
+    from core import config
+
+    login(client)
+    alice = store.find_by_name("alice").id
+    (config.DATASET_DIR / "alice").mkdir(parents=True, exist_ok=True)
+    (config.DATASET_DIR / "Zoé").mkdir(parents=True, exist_ok=True)       # dossier laissé par un ancien encodage
+    r = client.post(f"/api/people/{alice}/rename", data={"name": "Zoé"}, headers=ORIGIN)
+    assert r.status_code == 409
+    assert store.get_person(alice).display_name == "alice"                # base inchangée
+    assert (config.DATASET_DIR / "alice").is_dir()

@@ -57,9 +57,19 @@ Webcam -> image -> SCRFD (détection + 5 points clés) -> alignement 112x112
   les faux positifs dus à une seule photo trompeuse.
 - **Lissage temporel** : chaque visage est suivi d'une image à l'autre ; le nom affiché
   est le vote majoritaire des 15 dernières prédictions.
-- **Anti-spoofing (prototype)** : variation du ratio nez/yeux due aux micro-mouvements 3D.
-  Une photo immobile est détectée, mais une photo qu'on bouge peut passer : ce n'est pas
-  une vraie détection de vivacité.
+- **Anti-fraude (vivacité)** : une photo est plate, une tête est en 3D. Le nez est exprimé
+  dans le repère (yeux, bouche) : ces coordonnées ne changent pas quand on déplace,
+  tourne ou incline une photo (invariance affine), mais varient quand une vraie tête
+  tourne. Le scanner demande donc « tournez la tête » (épreuve active) et ne pointe
+  qu'une fois ce relief observé : sur des fenêtres de 20 images, une photo bougée dans
+  tous les sens (simulée : inclinaison, rotation, distance, JPEG) n'a jamais franchi le
+  seuil de 0,40 (6 visages × 3 000 fenêtres ; 0,02 % à 0,35), alors qu'une vraie tête qui
+  tourne atteint 0,5 à 0,85. Le statut est recalculé en continu, et remis à zéro si l'identité change sur
+  une piste (photo présentée par un inconnu).
+  Le modèle `liveness.onnx` d'InsightFace (≥ 2.2) sert de **veto** contre les fraudes
+  grossières (médiane des 7 dernières images < 0,50) ; il n'est pas utilisé comme juge
+  principal car, sur une image webcam, il a donné 0,91 à une photo sur téléphone contre
+  0,95 à un vrai visage. Calibration : `python scripts/calibrer_vivacite.py`.
 
 ## Installation
 
@@ -79,7 +89,7 @@ Les modèles InsightFace `buffalo_l` (~280 Mo) sont téléchargés automatiqueme
 # 1. Photographier une personne (qui a donné son accord) : 20 photos, une seule personne dans le champ
 python src/01_capture_dataset.py --name marie --count 20
 
-# 2. Construire la base de visages -> models/encodings_arcface.npz
+# 2. Construire la base de visages -> models/faceguard.sqlite3 (copie .bak avant remplacement)
 python src/02_encode_faces.py
 
 # 3. Reconnaissance temps réel (q = quitter, s = capture, l = anti-spoofing on/off)
@@ -143,11 +153,26 @@ photos montrent toutes la même personne (au moins 6 exploitables) et que ce vis
 pas déjà enregistré sous un autre nom. Saisir le nom d'une personne existante complète son
 profil, après vérification que les photos lui ressemblent.
 
-Supabase est **optionnel** : sans `web/.env`, les pointages sont enregistrés dans
-`docs/recognition_log.csv` (ils y sont toujours copiés, même avec Supabase). Pour l'activer :
+**Stockage des données** :
+
+| Donnée | Où | Pourquoi |
+|---|---|---|
+| Personnes (identifiant stable + nom) | base locale **et** Supabase | le nom peut changer sans perdre l'historique |
+| Embeddings de visage, miniatures | base locale uniquement (`models/faceguard.sqlite3`) | données biométriques (RGPD art. 9) : jamais envoyées dans le cloud |
+| Pointages et alertes | base locale, puis Supabase | une coupure réseau ne perd rien : les pointages en attente sont renvoyés automatiquement |
+
+Au premier démarrage, l'ancienne base `models/encodings_arcface.npz` et le journal
+`docs/recognition_log.csv` sont importés automatiquement (ou à la main :
+`python scripts/migrer_base_locale.py`). Les fichiers d'origine ne sont pas modifiés.
+
+Une personne peut être renommée (`POST /api/people/{id}/rename`) : ses embeddings, sa
+miniature et ses pointages passés la suivent, car tout est rattaché à son identifiant.
+
+Supabase est **optionnel** : sans `web/.env`, tout reste dans la base locale. Pour l'activer :
 
 1. Dans Supabase, *SQL Editor*, exécuter [`docs/supabase_setup.sql`](docs/supabase_setup.sql) :
-   crée la table `attendance_logs` et active la **Row Level Security**.
+   crée les tables `persons` et `attendance_logs` et active la **Row Level Security**
+   (relançable sans risque sur une base créée par une version précédente).
 2. Créer `web/.env` avec la clé **service_role** (secrète, jamais dans le navigateur ni sur GitHub) :
 
    ```
@@ -176,7 +201,9 @@ volume, jamais copiés. Le serveur y tourne sous un utilisateur sans privilèges
 
 Tous les paramètres sont dans `core/config.py` et peuvent être changés par variable
 d'environnement : `FACE_THRESHOLD`, `FACE_DET_SIZE`, `FACE_KNN_K`, `FACE_SMOOTHING`,
-`FACE_LIVENESS=0`, `FACE_USE_GPU=1`, `FACE_ATTENDANCE_WINDOW_MINUTES`, `FACE_TIMEZONE`.
+`FACE_LIVENESS=0`, `FACE_USE_GPU=1`, `FACE_ATTENDANCE_WINDOW_MINUTES`, `FACE_TIMEZONE`,
+`FACE_LIVENESS_PARALLAX`, `FACE_LIVENESS_PARALLAX_WINDOW`, `FACE_LIVENESS_MODEL=0`
+(sans veto du modèle), `FACE_LIVENESS_SPOOF`, `FACE_LIVENESS_WINDOW`.
 
 ### Tests et qualité
 
@@ -193,16 +220,19 @@ La CI GitHub (`.github/workflows/ci.yml`) lance les deux à chaque push et pull 
 ```
 core/                   cœur IA partagé par les scripts et le web
   config.py             chemins et paramètres
-  engine.py             InsightFace + FAISS : détection, embedding, identification, base .npz
-  tracking.py           suivi des visages, vote temporel, anti-spoofing
+  engine.py             InsightFace + FAISS : détection, embedding, identification par personne
+  store.py              base locale SQLite : personnes, embeddings, miniatures, pointages
+  attendance.py         règles de pointage (fenêtre, alertes, statistiques du jour)
+  migration.py          import de l'ancienne base .npz et du journal CSV
+  tracking.py           suivi des visages, vote temporel, vivacité (modèle ou géométrique)
   drawing.py            affichage OpenCV (nom au-dessus du visage)
 src/                    01 capture · 02 encodage · 03 webcam · 04 évaluation
 web/                    FastAPI : app.py, auth.py (connexion), engine/stream.py (WebSocket),
-                        engine/attendance.py (règles de pointage), database/, templates/, static/
+                        database/crud.py (synchronisation Supabase), templates/, static/
 tests/                  tests pytest (moteur, suivi, pointages, API et sécurité)
 dataset/<personne>/     photos de référence (non versionnées : données personnelles)
 dataset_test_externe/   photos prises un autre jour, pour l'évaluation
-models/                 base d'embeddings (.npz)
+models/                 base locale faceguard.sqlite3 (non versionnée : données biométriques)
 docs/                   rapport d'évaluation, graphiques, journal des pointages
 ```
 
@@ -219,7 +249,11 @@ docs/                   rapport d'évaluation, graphiques, journal des pointages
 
 ## Limites
 
-- Anti-spoofing géométrique contournable (photo en mouvement, vidéo sur écran).
+- Anti-fraude : le relief est mesuré sur des photos déformées par calcul ; il reste à le
+  confirmer avec de vraies photos et écrans filmés par la webcam du poste
+  (`docs/protocole_tests.md`, §5). Une **vidéo** de la personne qui tourne la tête, un
+  masque 3D ou une impression pliée ont du relief et ne sont pas couverts par ce critère
+  (le veto du modèle peut en attraper une partie).
 - Petit dataset (5 personnes, une ou deux séances) : les chiffres sont encourageants mais
   pas statistiquement solides. Il faudrait plus de personnes et d'autres conditions
   (éclairage, lunettes, masque, âge).

@@ -47,6 +47,7 @@ from core.migration import migrate_if_needed  # noqa: E402
 from core.store import LocalStore, NameTaken, Person  # noqa: E402
 from database import client as db_client  # noqa: E402
 from database.crud import Repository, supabase_status  # noqa: E402
+from engine.stream import gate as stream_gate  # noqa: E402
 from engine.stream import websocket_endpoint  # noqa: E402
 
 # Quota d'un enrôlement : 8 à 10 photos, prises avec la caméra (poses guidées)
@@ -85,6 +86,10 @@ async def lifespan(app: FastAPI):
     # Le moteur (≈ 300 Mo de modèles) est chargé une seule fois au démarrage.
     app.state.engine = FaceEngine(store)
     app.state.repo = Repository(store, db_client.supabase)
+    restored = stream_gate.restore(store)
+    if restored:
+        print(f"[POINTAGE] {restored} personne(s) déjà pointée(s) dans les "
+              f"{config.ATTENDANCE_WINDOW_MINUTES:g} dernières minutes : pas de nouveau pointage avant la fin de la fenêtre.")
     threading.Thread(target=_startup_sync, args=(app.state.repo, store), daemon=True).start()
     yield
     store.close()

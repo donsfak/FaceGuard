@@ -54,6 +54,7 @@ def main():
     # à Supabase à sa prochaine synchronisation.
     store = LocalStore(args.db)
     gate = AttendanceGate(window_seconds=config.ATTENDANCE_WINDOW_MINUTES * 60)
+    gate.restore(store)   # pas de second pointage si le script vient d'être relancé
     engine = FaceEngine(store, threshold=args.threshold, knn_k=args.knn_k,
                         det_size=args.det_size, gpu=args.gpu)
     if not engine.names:

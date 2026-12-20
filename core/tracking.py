@@ -24,7 +24,11 @@ Vivacité (anti-fraude) : une photo est PLATE, une tête est en 3D.
   la fait varier de 0.5 à 0.85.
   Une personne immobile ne peut pas être distinguée d'une photo : le scanner lui demande donc de tourner
   la tête (épreuve active), et la piste reste « en attente » sans pointage tant
-  que ce relief n'a pas été observé.
+  que ce relief n'a pas été observé. Une fois observé, le statut est acquis tant
+  que la MÊME personne est suivie sans interruption (sinon une personne assise
+  repasserait « à vérifier » dès qu'elle cesse de bouger — constaté en test réel).
+  Il est perdu si l'identité change sur la piste, si le visage sort de l'image,
+  ou sur veto du modèle.
 
   L'ancien critère (variance de distance(nez, yeux) / distance(yeux)) n'était pas
   invariant : incliner un téléphone change cette distance, et une photo bougée
@@ -84,6 +88,7 @@ class Track:
     id: int = field(default_factory=lambda: next(_track_ids))
     missed: int = 0
     evidence_for: str | None = None   # identité pour laquelle les preuves de vivacité ont été accumulées
+    live_confirmed: bool = False      # relief observé pour cette identité, sur cette piste
 
 
 class FaceTracker:
@@ -163,6 +168,7 @@ class FaceTracker:
             if track.evidence_for != identity:
                 track.parallax.clear()
                 track.live_scores.clear()
+                track.live_confirmed = False
                 track.evidence_for = identity
             coords = parallax_coords(det["kps"])
             if coords is not None:
@@ -207,16 +213,19 @@ class FaceTracker:
         return results
 
     def _liveness(self, track: Track) -> tuple[str, float, float | None]:
-        """(statut, progression 0-1, médiane du modèle). Recalculé à chaque image sur
-        une fenêtre glissante : une photo glissée après validation perd le statut
-        « vivant » dès que les images de la vraie tête sortent de la fenêtre."""
+        """(statut, progression 0-1, médiane du modèle)."""
         if not self.liveness:
             return DISABLED, 1.0, None
         live_score = round(float(np.median(track.live_scores)), 4) if track.live_scores else None
-        # Veto du modèle : seulement sur une fenêtre complète (une image isolée n'est pas fiable).
+        # Veto du modèle, même après validation : seulement sur une fenêtre complète
+        # (une image isolée n'est pas fiable).
         if len(track.live_scores) >= self.live_window and live_score < self.spoof_threshold:
+            track.live_confirmed = False
             return SPOOF, 1.0, live_score
+        if track.live_confirmed:
+            return LIVE, 1.0, live_score
         observed = spread(track.parallax)
         if observed >= self.parallax_threshold:
+            track.live_confirmed = True
             return LIVE, 1.0, live_score
         return PENDING, round(min(1.0, observed / self.parallax_threshold), 2), live_score

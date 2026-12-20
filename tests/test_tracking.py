@@ -73,11 +73,28 @@ def test_bruit_des_points_cles_ne_suffit_pas():
     assert results[-1]["liveness"] == PENDING
 
 
-def test_photo_glissee_apres_validation_perd_le_statut():
+def test_personne_validee_qui_s_immobilise_reste_validee():
+    # Constaté en test réel : une personne assise repassait « à vérifier » dès que
+    # les images où elle tournait la tête sortaient de la fenêtre glissante.
     t = tracker(parallax_window=10)
     run(t, [turned(y) for y in np.linspace(-1, 1, 10)])
-    results = run(t, [FRONT] * 10)        # une photo immobile remplace la tête au même endroit
-    assert results[-1]["liveness"] == PENDING
+    results = run(t, [FRONT] * 30)
+    assert results[-1]["liveness"] == LIVE
+
+
+def test_visage_qui_sort_de_l_image_doit_refaire_l_epreuve():
+    t = tracker(parallax_window=10)
+    run(t, [turned(y) for y in np.linspace(-1, 1, 10)])
+    for _ in range(t.max_missed + 1):
+        t.update([])                      # plus personne devant la caméra
+    assert run(t, [FRONT])[-1]["liveness"] == PENDING
+
+
+def test_veto_apres_validation():
+    t = tracker(live_window=3, spoof_threshold=0.5)
+    run(t, [turned(y) for y in np.linspace(-1, 1, 10)])
+    out = [t.update([{**det(FRONT), "live_score": 0.1}])[0] for _ in range(3)]
+    assert out[-1]["liveness"] == SPOOF
 
 
 def test_changement_d_identite_efface_les_preuves():

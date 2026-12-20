@@ -10,6 +10,7 @@ docs/unknown_faces/
 conditions/
 docs/recognition_log*.csv
 models/*.npz*
+models/*.sqlite3*
 models/*.pickle
 
 # Vidéos

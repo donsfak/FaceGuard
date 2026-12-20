@@ -3,7 +3,7 @@
 Avant : une ValueError était levée à l'import si le .env manquait -> toute
 l'application refusait de démarrer, même la reconnaissance faciale qui n'a
 pas besoin de la base. Désormais Supabase est facultatif : sans identifiants,
-l'application tourne et les pointages sont conservés dans docs/recognition_log.csv.
+l'application tourne et les pointages sont conservés dans la base locale.
 """
 
 import os
@@ -41,5 +41,5 @@ else:
     STATUS = "SUPABASE_URL / SUPABASE_KEY absents de web/.env"
 if STATUS != "ok":
     print(f"[DB] Supabase désactivé : {STATUS}")
-    print("[DB] Les pointages sont enregistrés dans docs/recognition_log.csv. "
+    print("[DB] Les pointages sont enregistrés dans la base locale (models/faceguard.sqlite3). "
           "Diagnostic complet : python scripts/diagnostic_supabase.py")

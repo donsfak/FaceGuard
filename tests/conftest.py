@@ -55,15 +55,80 @@ def base_vectors():
 
 
 @pytest.fixture
-def engine(base_vectors, tmp_path):
+def store(tmp_path):
+    from core.store import LocalStore
+
+    s = LocalStore(tmp_path / "faceguard.sqlite3")
+    yield s
+    s.close()
+
+
+@pytest.fixture
+def engine(base_vectors, store):
+    """Moteur avec une base locale contenant alice et bob (5 embeddings chacun)."""
     from core.engine import FaceEngine
 
-    eng = FaceEngine(encodings_path=tmp_path / "base.npz", face_app=FakeFaceApp())
     rng = np.random.default_rng(1)
-    encodings, names = [], []
     for name, vec in base_vectors.items():
-        for _ in range(5):
-            encodings.append(unit(vec + 0.01 * rng.normal(size=512)))
-            names.append(name)
-    eng.set_gallery(np.stack(encodings), names)
-    return eng
+        store.add_embeddings(name, [unit(vec + 0.01 * rng.normal(size=512)) for _ in range(5)], source="test")
+    return FaceEngine(store, face_app=FakeFaceApp())
+
+
+class FakeSupabase:
+    """Imite le client supabase-py (table().insert().execute()...) et peut simuler une panne."""
+
+    def __init__(self, fail=False, legacy=False):
+        self.fail, self.legacy = fail, legacy
+        self.tables = {"persons": {}, "attendance_logs": []}
+
+    def table(self, name):
+        return _FakeQuery(self, name)
+
+
+class _FakeQuery:
+    def __init__(self, db, name):
+        self.db, self.name, self.op, self.payload, self.filters = db, name, "select", None, []
+
+    def insert(self, rows):
+        self.op, self.payload = "insert", rows if isinstance(rows, list) else [rows]
+        return self
+
+    def upsert(self, rows):
+        self.op, self.payload = "upsert", rows
+        return self
+
+    def delete(self):
+        self.op = "delete"
+        return self
+
+    def select(self, *_):
+        return self
+
+    def eq(self, col, val):
+        self.filters.append((col, val))
+        return self
+
+    def gte(self, *_):
+        return self
+
+    def order(self, *_, **__):
+        return self
+
+    def limit(self, *_):
+        return self
+
+    def execute(self):
+        if self.db.fail:
+            raise ConnectionError("réseau coupé")
+        if self.db.legacy and (self.name == "persons" or any("person_id" in r for r in self.payload or [])):
+            raise RuntimeError("PGRST205 relation persons does not exist")
+        if self.name == "persons":
+            if self.op == "upsert":
+                self.db.tables["persons"].update({r["id"]: r for r in self.payload})
+            elif self.op == "delete":
+                for _, val in self.filters:
+                    self.db.tables["persons"].pop(val, None)
+            return type("R", (), {"data": list(self.db.tables["persons"].values())})()
+        if self.op == "insert":
+            self.db.tables["attendance_logs"].extend(self.payload)
+        return type("R", (), {"data": list(reversed(self.db.tables["attendance_logs"]))})()

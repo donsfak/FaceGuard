@@ -24,13 +24,35 @@ def test_identify_reconnait_et_rejette(engine, base_vectors):
     assert engine.identify(stranger)[0] == config.UNKNOWN_LABEL
 
 
-def test_ajout_suppression_et_sauvegarde(engine, base_vectors):
-    engine.add_person("carla", [unit(np.random.default_rng(3).normal(size=512))] * 3)
+def test_identify_renvoie_l_identifiant(engine, store, base_vectors):
+    m = engine.match(base_vectors["bob"])
+    assert m.person_id == store.find_by_name("bob").id and m.name == "bob"
+    assert engine.analyze(None) == []                       # le faux détecteur ne voit personne
+
+
+def test_ajout_renommage_suppression(engine, store):
+    carla = engine.add_person("carla", [unit(np.random.default_rng(3).normal(size=512))] * 3)
     assert engine.people()["carla"] == 3
-    engine.reload()                                   # relu depuis le .npz écrit sur disque
-    assert engine.people() == {"alice": 5, "bob": 5, "carla": 3}
-    assert engine.remove_person("carla") == 3
-    assert "carla" not in engine.people()
+    # Même personne à la casse près : complète le profil au lieu d'en créer un second.
+    assert engine.add_person("Carla", [unit(np.random.default_rng(4).normal(size=512))]).id == carla.id
+    renamed = engine.rename_person(carla.id, "Carla Kouassi")
+    assert renamed.id == carla.id and engine.people()["Carla Kouassi"] == 4
+    with pytest.raises(ValueError):
+        engine.rename_person(carla.id, "alice")              # nom déjà pris
+    assert engine.remove_person(carla.id) == 4
+    assert "Carla Kouassi" not in engine.people() and store.get_person(carla.id) is None
+
+
+def test_galerie_en_memoire_pour_l_evaluation(base_vectors):
+    from conftest import FakeFaceApp
+
+    from core.engine import FaceEngine
+
+    eng = FaceEngine(face_app=FakeFaceApp())                 # sans stockage, comme src/04_evaluate.py
+    eng.set_gallery(np.stack(list(base_vectors.values())), list(base_vectors))
+    assert eng.identify(base_vectors["alice"])[0] == "alice"
+    with pytest.raises(RuntimeError):
+        eng.add_person("carla", [base_vectors["alice"]])
 
 
 def test_visage_intrus_ecarte_a_l_enrolement(base_vectors):

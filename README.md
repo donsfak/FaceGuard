@@ -79,7 +79,7 @@ Les modèles InsightFace `buffalo_l` (~280 Mo) sont téléchargés automatiqueme
 # 1. Photographier une personne (qui a donné son accord) : 20 photos, une seule personne dans le champ
 python src/01_capture_dataset.py --name marie --count 20
 
-# 2. Construire la base de visages -> models/encodings_arcface.npz
+# 2. Construire la base de visages -> models/faceguard.sqlite3 (copie .bak avant remplacement)
 python src/02_encode_faces.py
 
 # 3. Reconnaissance temps réel (q = quitter, s = capture, l = anti-spoofing on/off)
@@ -143,11 +143,26 @@ photos montrent toutes la même personne (au moins 6 exploitables) et que ce vis
 pas déjà enregistré sous un autre nom. Saisir le nom d'une personne existante complète son
 profil, après vérification que les photos lui ressemblent.
 
-Supabase est **optionnel** : sans `web/.env`, les pointages sont enregistrés dans
-`docs/recognition_log.csv` (ils y sont toujours copiés, même avec Supabase). Pour l'activer :
+**Stockage des données** :
+
+| Donnée | Où | Pourquoi |
+|---|---|---|
+| Personnes (identifiant stable + nom) | base locale **et** Supabase | le nom peut changer sans perdre l'historique |
+| Embeddings de visage, miniatures | base locale uniquement (`models/faceguard.sqlite3`) | données biométriques (RGPD art. 9) : jamais envoyées dans le cloud |
+| Pointages et alertes | base locale, puis Supabase | une coupure réseau ne perd rien : les pointages en attente sont renvoyés automatiquement |
+
+Au premier démarrage, l'ancienne base `models/encodings_arcface.npz` et le journal
+`docs/recognition_log.csv` sont importés automatiquement (ou à la main :
+`python scripts/migrer_base_locale.py`). Les fichiers d'origine ne sont pas modifiés.
+
+Une personne peut être renommée (`POST /api/people/{id}/rename`) : ses embeddings, sa
+miniature et ses pointages passés la suivent, car tout est rattaché à son identifiant.
+
+Supabase est **optionnel** : sans `web/.env`, tout reste dans la base locale. Pour l'activer :
 
 1. Dans Supabase, *SQL Editor*, exécuter [`docs/supabase_setup.sql`](docs/supabase_setup.sql) :
-   crée la table `attendance_logs` et active la **Row Level Security**.
+   crée les tables `persons` et `attendance_logs` et active la **Row Level Security**
+   (relançable sans risque sur une base créée par une version précédente).
 2. Créer `web/.env` avec la clé **service_role** (secrète, jamais dans le navigateur ni sur GitHub) :
 
    ```
@@ -193,16 +208,19 @@ La CI GitHub (`.github/workflows/ci.yml`) lance les deux à chaque push et pull 
 ```
 core/                   cœur IA partagé par les scripts et le web
   config.py             chemins et paramètres
-  engine.py             InsightFace + FAISS : détection, embedding, identification, base .npz
+  engine.py             InsightFace + FAISS : détection, embedding, identification par personne
+  store.py              base locale SQLite : personnes, embeddings, miniatures, pointages
+  attendance.py         règles de pointage (fenêtre, alertes, statistiques du jour)
+  migration.py          import de l'ancienne base .npz et du journal CSV
   tracking.py           suivi des visages, vote temporel, anti-spoofing
   drawing.py            affichage OpenCV (nom au-dessus du visage)
 src/                    01 capture · 02 encodage · 03 webcam · 04 évaluation
 web/                    FastAPI : app.py, auth.py (connexion), engine/stream.py (WebSocket),
-                        engine/attendance.py (règles de pointage), database/, templates/, static/
+                        database/crud.py (synchronisation Supabase), templates/, static/
 tests/                  tests pytest (moteur, suivi, pointages, API et sécurité)
 dataset/<personne>/     photos de référence (non versionnées : données personnelles)
 dataset_test_externe/   photos prises un autre jour, pour l'évaluation
-models/                 base d'embeddings (.npz)
+models/                 base locale faceguard.sqlite3 (non versionnée : données biométriques)
 docs/                   rapport d'évaluation, graphiques, journal des pointages
 ```
 

@@ -70,14 +70,14 @@
     return fmtDateTime(iso);
   }
 
-  // --- Avatar : photo de la personne si disponible, sinon initiale ----------
+  // --- Avatar : photo de la personne si son identifiant est connu, sinon initiale
   const UNKNOWN = 'Inconnu';
   const SPOOF = 'FRAUDE DETECTEE';
-  function avatar(name, { size = '', photo = true } = {}) {
+  function avatar(name, { id = null, size = '', photo = true } = {}) {
     const cls = name === UNKNOWN ? 'avatar-unknown' : name === SPOOF ? 'avatar-danger' : '';
     const letter = name === UNKNOWN ? '?' : name === SPOOF ? '!' : esc((name || '?').trim().charAt(0));
-    const img = photo && name !== UNKNOWN && name !== SPOOF
-      ? `<img src="/people/${encodeURIComponent(name)}/photo" alt="" loading="lazy" onerror="this.remove()">`
+    const img = photo && id && name !== UNKNOWN && name !== SPOOF
+      ? `<img src="/people/${encodeURIComponent(id)}/photo" alt="" loading="lazy" onerror="this.remove()">`
       : '';
     return `<span class="avatar ${size} ${cls}" aria-hidden="true">${letter}${img}</span>`;
   }

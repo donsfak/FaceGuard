@@ -17,9 +17,13 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 DATASET_DIR = Path(os.getenv("FACE_DATASET_DIR", ROOT_DIR / "dataset"))
 TEST_DATASET_DIR = Path(os.getenv("FACE_TEST_DATASET_DIR", ROOT_DIR / "dataset_test_externe"))
 MODELS_DIR = Path(os.getenv("FACE_MODELS_DIR", ROOT_DIR / "models"))
+# Base locale : personnes, embeddings (biométrie, reste sur cette machine), pointages.
+LOCAL_DB_PATH = Path(os.getenv("FACE_LOCAL_DB_PATH", MODELS_DIR / "faceguard.sqlite3"))
+# Ancienne base .npz : importée automatiquement dans LOCAL_DB_PATH si celle-ci est vide.
 ENCODINGS_PATH = Path(os.getenv("FACE_ENCODINGS_PATH", MODELS_DIR / "encodings_arcface.npz"))
 DOCS_DIR = Path(os.getenv("FACE_DOCS_DIR", ROOT_DIR / "docs"))
 UNKNOWN_DIR = DOCS_DIR / "unknown_faces"
+# Ancien journal CSV des pointages : importé avec la base .npz.
 RECOGNITION_LOG = DOCS_DIR / "recognition_log.csv"
 
 # --- Modèle ---------------------------------------------------------------

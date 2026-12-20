@@ -81,6 +81,16 @@ except Exception as exc:
         fail("la table attendance_logs n'existe pas", "exécutez docs/supabase_setup.sql dans le SQL Editor de Supabase")
     fail(f"lecture impossible : {msg}", "vérifiez l'URL, la clé et votre connexion Internet")
 
+# 4 bis. Schéma actuel : table persons et colonne person_id (sinon les pointages
+# sont envoyés sans lien vers la personne)
+try:
+    client.table("persons").select("id").limit(1).execute()
+    client.table("attendance_logs").select("person_id").limit(1).execute()
+    print(OK + "table persons et colonne attendance_logs.person_id présentes")
+except Exception:
+    print(WARN + "table persons ou colonne person_id absente : relancez docs/supabase_setup.sql "
+                 "(sans cela, les pointages restent envoyés, mais sans identifiant de personne)")
+
 # 5. Écriture (ligne de test supprimée ensuite)
 try:
     inserted = client.table("attendance_logs").insert(

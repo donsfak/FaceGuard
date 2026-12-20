@@ -24,7 +24,7 @@
   {% for person in people %}
   <article class="card person-card" data-name="{{ person.name|lower }}">
     <div class="person-top">
-      <span class="avatar avatar-lg" aria-hidden="true">{{ person.name[0]|upper }}{% if person.has_photo %}<img src="/people/{{ person.name|urlencode }}/photo" alt="" loading="lazy" onerror="this.remove()">{% endif %}</span>
+      <span class="avatar avatar-lg" aria-hidden="true">{{ person.name[0]|upper }}{% if person.has_photo %}<img src="/people/{{ person.id }}/photo" alt="" loading="lazy" onerror="this.remove()">{% endif %}</span>
       <div class="person-info">
         <span class="person-name">{{ person.name }}</span>
         <span class="person-meta" data-last-seen="{{ person.last_seen or '' }}">{% if person.last_seen %}Vu(e) {{ person.last_seen }}{% else %}Jamais pointé(e){% endif %}</span>
@@ -37,7 +37,7 @@
       {% else %}
       <span class="badge badge-ok" title="Nombre d'embeddings (photos exploitables) dans la base"><svg class="icon"><use href="#i-check"/></svg>{{ person.count }} photos</span>
       {% endif %}
-      <button type="button" class="btn btn-danger-ghost" data-delete="{{ person.name }}" style="min-height:34px;padding:6px 12px">
+      <button type="button" class="btn btn-danger-ghost" data-delete="{{ person.name }}" data-person-id="{{ person.id }}" style="min-height:34px;padding:6px 12px">
         <svg class="icon"><use href="#i-trash"/></svg>Retirer
       </button>
     </div>
@@ -72,5 +72,5 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="/static/js/people.js?v=4"></script>
+<script src="/static/js/people.js?v=5"></script>
 {% endblock %}

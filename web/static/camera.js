@@ -251,7 +251,7 @@
         fresh.className = 'face-item';
         fresh.dataset.key = key;
         fresh.dataset.identity = f.identity;
-        fresh.innerHTML = `${avatar(f.identity)}<div class="face-info"><span class="face-name">${esc(displayName(f))}</span><div class="face-meta"></div></div>`;
+        fresh.innerHTML = `${avatar(f.identity, { id: f.person_id })}<div class="face-info"><span class="face-name">${esc(displayName(f))}</span><div class="face-meta"></div></div>`;
         li ? li.replaceWith(fresh) : faceList.appendChild(fresh);
         li = fresh;
       }
@@ -268,14 +268,14 @@
     const time = fromHistory ? f.timestamp : new Date().toISOString();
     const li = document.createElement('li');
     li.className = 'event-item';
-    li.innerHTML = `${avatar(f.identity)}<div class="face-info"><span class="face-name">${esc(f.identity)}</span>
+    li.innerHTML = `${avatar(f.identity, { id: f.person_id })}<div class="face-info"><span class="face-name">${esc(f.identity)}</span>
       <span class="event-time">${fmtTime(time)} · ${Math.round(f.similarity * 100)}%</span></div>`;
     fromHistory ? eventList.appendChild(li) : eventList.prepend(li);
     while (eventList.children.length > 12) eventList.lastElementChild.remove();
     eventEmpty.hidden = true;
     if (fromHistory) return;
 
-    $('welcome-avatar').innerHTML = avatar(f.identity);
+    $('welcome-avatar').innerHTML = avatar(f.identity, { id: f.person_id });
     $('welcome-name').textContent = `Bonjour ${f.identity} !`;
     $('welcome-sub').textContent = `Pointage enregistré à ${fmtTime(time)}`;
     banner.classList.add('show');
@@ -289,7 +289,7 @@
       const { logs } = await r.json();
       logs.filter(l => isToday(l.timestamp) && !/SPOOF|FRAUDE/i.test(l.liveness_status || ''))
         .slice(0, 12)
-        .forEach(l => addEvent({ identity: l.user_name, similarity: Number(l.confidence_score) || 0, timestamp: l.timestamp }, { fromHistory: true }));
+        .forEach(l => addEvent({ identity: l.user_name, person_id: l.person_id, similarity: Number(l.confidence_score) || 0, timestamp: l.timestamp }, { fromHistory: true }));
     } catch { /* le journal se remplira en direct */ }
   }
 

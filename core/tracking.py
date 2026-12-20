@@ -110,14 +110,15 @@ class FaceTracker:
                 track = Track(centroid, size, deque(maxlen=self.smoothing), deque(maxlen=self.smoothing))
                 self.tracks.append(track)
             track.centroid, track.size, track.missed = centroid, size, 0
-            track.history.append((det["identity"], det["similarity"]))
+            track.history.append((det["identity"], det["similarity"], det.get("person_id")))
             track.ratios.append(geometric_ratio(det["kps"]))
             seen.add(track.id)
 
-            votes = Counter(n for n, _ in track.history)
+            votes = Counter(n for n, _, _ in track.history)
             identity, n_votes = votes.most_common(1)[0]
-            sims = [s for n, s in track.history if n == identity]
+            sims = [s for n, s, _ in track.history if n == identity]
             similarity = float(np.mean(sims))
+            person_id = next((pid for n, _, pid in reversed(track.history) if n == identity), None)
 
             # --- Vivacité ---
             if not self.liveness:
@@ -135,13 +136,15 @@ class FaceTracker:
                 liveness, is_real = "SPOOF (Photo)", False
 
             if liveness == "SPOOF (Photo)":
-                identity = config.SPOOF_LABEL
+                identity, person_id = config.SPOOF_LABEL, None
 
             known = identity not in (config.UNKNOWN_LABEL, config.SPOOF_LABEL)
             results.append({
                 **det,
                 "raw_identity": det["identity"],
+                "raw_person_id": det.get("person_id"),
                 "identity": identity,
+                "person_id": person_id,
                 "similarity": round(similarity, 4),
                 "liveness": liveness,
                 "is_real": is_real,

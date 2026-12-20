@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
-from engine.attendance import AttendanceGate, compute_stats, day_start_utc, parse_timestamp
+from core.attendance import AttendanceGate, compute_stats, day_start_utc, parse_timestamp
 
 
 def test_une_personne_est_pointee_une_fois_par_fenetre():
@@ -48,14 +48,8 @@ def test_statistiques_sur_toute_la_journee():
     assert stats["registered"] == 3
 
 
-def test_lecture_csv_du_jour_seulement():
-    from core import config
-    from database.crud import get_logs_since_local, log_attendance
-
-    config.RECOGNITION_LOG.parent.mkdir(parents=True, exist_ok=True)
-    config.RECOGNITION_LOG.write_text(
-        "timestamp,user_name,liveness_status,confidence_score\n"
-        "2020-01-01T08:00:00+00:00,alice,VIVANT,0.9\n", encoding="utf-8")
-    log_attendance("bob", "VIVANT", 0.8)
-    rows = get_logs_since_local(day_start_utc(ZoneInfo("Europe/Paris")))
+def test_pointages_du_jour_seulement(store):
+    store.add_attendance("alice", "VIVANT", 0.9, timestamp="2020-01-01T08:00:00+00:00")
+    store.add_attendance("bob", "VIVANT", 0.8)
+    rows = store.attendance_since(day_start_utc(ZoneInfo("Europe/Paris")))
     assert [r["user_name"] for r in rows] == ["bob"]

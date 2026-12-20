@@ -137,7 +137,7 @@ def pct(a, b):
 def main():
     args = parse_args()
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    engine = FaceEngine(encodings_path=None, threshold=args.threshold, knn_k=args.knn_k, det_size=args.det_size)
+    engine = FaceEngine(threshold=args.threshold, knn_k=args.knn_k, det_size=args.det_size)
     metrics = {"threshold": args.threshold, "knn_k": args.knn_k, "det_size": args.det_size}
 
     # ---- Base de référence (même traitement que 02_encode_faces.py)

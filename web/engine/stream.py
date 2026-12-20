@@ -26,9 +26,8 @@ from fastapi import WebSocket, WebSocketDisconnect, status
 
 import auth
 from core import config
+from core.attendance import SPOOF_STATUS, AttendanceGate
 from core.tracking import FaceTracker
-from database.crud import log_attendance
-from engine.attendance import SPOOF_STATUS, AttendanceGate
 
 MAX_FRAME_BYTES = 2_000_000
 gate = AttendanceGate(window_seconds=config.ATTENDANCE_WINDOW_MINUTES * 60)
@@ -47,30 +46,33 @@ def decode_frame(data: str):
     return cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
 
 
-def _log_if_needed(result: dict) -> bool:
+def _log_if_needed(result: dict, repo) -> bool:
     """Enregistre un pointage ou une alerte si nécessaire. Retourne True si un
     pointage vient d'être créé (le scanner l'affiche alors dans son journal)."""
     if result["liveness"] == SPOOF_STATUS:
         if gate.should_log_spoof(result["track_id"]):
             # On garde l'identité visée par la fraude ("Inconnu" si personne n'est reconnu).
-            _db_pool.submit(_write_log, result["raw_identity"], SPOOF_STATUS, result["similarity"])
+            _db_pool.submit(_write_log, repo, result["raw_identity"], SPOOF_STATUS, result["similarity"],
+                            result.get("raw_person_id"))
         return False
-    if not result["confirmed"] or not gate.should_log_entry(result["identity"]):
+    if not result["confirmed"] or not gate.should_log_entry(result["person_id"] or result["identity"]):
         return False
-    _db_pool.submit(_write_log, result["identity"], result["liveness"], result["similarity"])
+    _db_pool.submit(_write_log, repo, result["identity"], result["liveness"], result["similarity"],
+                    result.get("person_id"))
     return True
 
 
-def _write_log(name, liveness, similarity):
+def _write_log(repo, name, liveness, similarity, person_id):
+    """Thread d'écriture : base locale d'abord, puis Supabase (renvoyé plus tard si indisponible)."""
     try:
-        log_attendance(user_name=name, liveness_status=liveness, confidence_score=similarity)
+        repo.record(name, liveness, similarity, person_id=person_id)
         print(f"[DB] {'ALERTE fraude' if liveness == SPOOF_STATUS else 'Pointage'} enregistré(e) : "
               f"{name} ({similarity:.2f})")
     except Exception as exc:
-        print(f"[DB] Supabase indisponible, pointage gardé en CSV local : {exc}")
+        print(f"[DB] Échec d'enregistrement du pointage {name} : {exc}")
 
 
-async def websocket_endpoint(websocket: WebSocket, engine):
+async def websocket_endpoint(websocket: WebSocket, engine, repo):
     await websocket.accept()
     if not (auth.is_authenticated(websocket) and auth.same_origin(websocket)):
         # Fermé APRÈS accept() : sinon le navigateur ne voit qu'un code 1006
@@ -84,7 +86,7 @@ async def websocket_endpoint(websocket: WebSocket, engine):
         t0 = time.perf_counter()
         results = tracker.update(engine.analyze(frame))
         for r in results:
-            r["logged"] = _log_if_needed(r)
+            r["logged"] = _log_if_needed(r, repo)
         return results, (time.perf_counter() - t0) * 1000
 
     try:

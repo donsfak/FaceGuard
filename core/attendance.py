@@ -1,6 +1,7 @@
 """
 Règles métier des pointages, sans dépendance à FastAPI ni à la base :
-elles sont donc testables seules (tests/test_attendance.py).
+elles sont donc testables seules (tests/test_attendance.py) et utilisées
+par la plateforme web comme par src/03_recognize_webcam.py.
 
   - AttendanceGate : décide si un passage doit créer un pointage
       * une personne reconnue : un pointage par fenêtre (30 min par défaut) ;

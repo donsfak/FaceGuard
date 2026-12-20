@@ -28,7 +28,7 @@
     $('source-text').textContent = state.data.source;
     const sbOk = state.data.source === 'Supabase';
     $('source-chip').title = sbOk ? 'Données synchronisées avec Supabase'
-      : `Pointages enregistrés localement (docs/recognition_log.csv). Raison : ${state.data.supabase_status || 'inconnue'}`;
+      : `Pointages enregistrés dans la base locale (models/faceguard.sqlite3). Raison : ${state.data.supabase_status || 'inconnue'}`;
     const banner = $('sb-banner');
     banner.hidden = sbOk;
     if (!sbOk) $('sb-reason').textContent = state.data.supabase_status || 'raison inconnue';
@@ -47,7 +47,7 @@
       const score = Math.max(0, Math.min(1, Number(l.confidence_score) || 0));
       const isNew = fresh && !fresh.has(keyOf(l));
       return `<tr class="${isNew ? 'row-new' : ''}">
-        <td><div class="person-cell">${avatar(l.user_name)}<span>${esc(l.user_name)}</span></div></td>
+        <td><div class="person-cell">${avatar(l.user_name, { id: l.person_id })}<span>${esc(l.user_name)}</span></div></td>
         <td class="col-status">${statusBadge(l.liveness_status)}</td>
         <td class="col-score"><div class="score"><div class="score-bar"><span style="width:${score * 100}%"></span></div><span class="score-val">${Math.round(score * 100)}%</span></div></td>
         <td class="col-time time-cell" title="${esc(fmtDateTime(l.timestamp))}">${esc(fmtRelative(l.timestamp))}<span class="abs">${esc(isToday(l.timestamp) ? fmtTime(l.timestamp) : fmtDateTime(l.timestamp))}</span></td>
@@ -71,10 +71,10 @@
     logs.filter(l => isToday(l.timestamp) && !isAlert(l)).forEach(l => { arrival[l.user_name] = l.timestamp; });
     const presentHtml = stats.present_today
       .sort((a, b) => new Date(arrival[a]) - new Date(arrival[b]))
-      .map(n => `<li class="presence-item">${avatar(n)}<div class="face-info"><span class="face-name">${esc(n)}</span>
+      .map(n => `<li class="presence-item">${avatar(n, { id: state.data.person_ids[n] })}<div class="face-info"><span class="face-name">${esc(n)}</span>
         <span class="event-time">arrivé(e) à ${fmtTime(arrival[n])}</span></div><span class="badge badge-ok">Présent</span></li>`).join('');
     const absentHtml = stats.absent_today
-      .map(n => `<li class="presence-item absent">${avatar(n)}<div class="face-info"><span class="face-name">${esc(n)}</span>
+      .map(n => `<li class="presence-item absent">${avatar(n, { id: state.data.person_ids[n] })}<div class="face-info"><span class="face-name">${esc(n)}</span>
         <span class="event-time">pas encore vu(e)</span></div></li>`).join('');
     $('presence').innerHTML = (stats.registered === 0)
       ? `<div class="empty"><strong>Aucune personne enregistrée</strong><a class="btn btn-primary" href="/register">Enrôler une personne</a></div>`

@@ -57,15 +57,19 @@ Webcam -> image -> SCRFD (détection + 5 points clés) -> alignement 112x112
   les faux positifs dus à une seule photo trompeuse.
 - **Lissage temporel** : chaque visage est suivi d'une image à l'autre ; le nom affiché
   est le vote majoritaire des 15 dernières prédictions.
-- **Anti-fraude (vivacité)** : le modèle `liveness.onnx` d'InsightFace (≥ 2.2, téléchargé
-  au premier lancement) estime pour chaque visage la probabilité qu'il soit réel et non une
-  photo ou un écran. Sur une image seule, 17 % des vrais visages du dataset passent sous
-  0,95 (flou, tête tournée) : la décision porte donc sur la **médiane des 7 dernières
-  images** du visage suivi (vivant ≥ 0,80, fraude < 0,50, vérification entre les deux).
-  Le statut est recalculé en continu : une photo glissée après validation est détectée.
-  L'enrôlement par caméra refuse aussi une photo présentée à la place d'un visage.
-  Sans le modèle, repli sur l'ancien critère (variation du ratio nez/yeux), qui laisse
-  passer une photo qu'on bouge. Calibration : `python scripts/calibrer_vivacite.py`.
+- **Anti-fraude (vivacité)** : une photo est plate, une tête est en 3D. Le nez est exprimé
+  dans le repère (yeux, bouche) : ces coordonnées ne changent pas quand on déplace,
+  tourne ou incline une photo (invariance affine), mais varient quand une vraie tête
+  tourne. Le scanner demande donc « tournez la tête » (épreuve active) et ne pointe
+  qu'une fois ce relief observé : sur des fenêtres de 20 images, une photo bougée dans
+  tous les sens (simulée : inclinaison, rotation, distance, JPEG) n'a jamais franchi le
+  seuil de 0,40 (6 visages × 3 000 fenêtres ; 0,02 % à 0,35), alors qu'une vraie tête qui
+  tourne atteint 0,5 à 0,85. Le statut est recalculé en continu, et remis à zéro si l'identité change sur
+  une piste (photo présentée par un inconnu).
+  Le modèle `liveness.onnx` d'InsightFace (≥ 2.2) sert de **veto** contre les fraudes
+  grossières (médiane des 7 dernières images < 0,50) ; il n'est pas utilisé comme juge
+  principal car, sur une image webcam, il a donné 0,91 à une photo sur téléphone contre
+  0,95 à un vrai visage. Calibration : `python scripts/calibrer_vivacite.py`.
 
 ## Installation
 
@@ -198,8 +202,8 @@ volume, jamais copiés. Le serveur y tourne sous un utilisateur sans privilèges
 Tous les paramètres sont dans `core/config.py` et peuvent être changés par variable
 d'environnement : `FACE_THRESHOLD`, `FACE_DET_SIZE`, `FACE_KNN_K`, `FACE_SMOOTHING`,
 `FACE_LIVENESS=0`, `FACE_USE_GPU=1`, `FACE_ATTENDANCE_WINDOW_MINUTES`, `FACE_TIMEZONE`,
-`FACE_LIVENESS_MODEL=0` (critère géométrique), `FACE_LIVENESS_LIVE`, `FACE_LIVENESS_SPOOF`,
-`FACE_LIVENESS_WINDOW`.
+`FACE_LIVENESS_PARALLAX`, `FACE_LIVENESS_PARALLAX_WINDOW`, `FACE_LIVENESS_MODEL=0`
+(sans veto du modèle), `FACE_LIVENESS_SPOOF`, `FACE_LIVENESS_WINDOW`.
 
 ### Tests et qualité
 
@@ -245,10 +249,11 @@ docs/                   rapport d'évaluation, graphiques, journal des pointages
 
 ## Limites
 
-- Anti-fraude : le modèle de vivacité est calibré sur de vrais visages seulement (taux de
-  faux refus mesuré) ; son taux de détection des fraudes reste à mesurer avec des photos
-  et écrans filmés par la webcam du poste (protocole : `docs/protocole_tests.md`, §5).
-  Un masque 3D ou une vidéo de haute qualité ne sont pas couverts.
+- Anti-fraude : le relief est mesuré sur des photos déformées par calcul ; il reste à le
+  confirmer avec de vraies photos et écrans filmés par la webcam du poste
+  (`docs/protocole_tests.md`, §5). Une **vidéo** de la personne qui tourne la tête, un
+  masque 3D ou une impression pliée ont du relief et ne sont pas couverts par ce critère
+  (le veto du modèle peut en attraper une partie).
 - Petit dataset (5 personnes, une ou deux séances) : les chiffres sont encourageants mais
   pas statistiquement solides. Il faudrait plus de personnes et d'autres conditions
   (éclairage, lunettes, masque, âge).

@@ -41,18 +41,22 @@ KNN_K = int(os.getenv("FACE_KNN_K", "3"))
 # --- Suivi temporel / anti-spoofing ---------------------------------------
 SMOOTHING = int(os.getenv("FACE_SMOOTHING", "15"))
 LIVENESS_ENABLED = os.getenv("FACE_LIVENESS", "1") == "1"
-# Modèle de vivacité d'InsightFace (liveness.onnx, 80x80) : détecte une photo
-# ou un écran présenté à la caméra. Sans lui (ou avec FACE_LIVENESS_MODEL=0),
-# repli sur l'ancien critère géométrique ci-dessous.
+# 1) Relief (épreuve active « tournez la tête ») : position du nez dans le repère
+#    (yeux, bouche). Constante pour une photo plate quoi qu'on en fasse, elle varie
+#    quand une vraie tête tourne. Mesuré (scripts/calibrer_vivacite.py) sur 6 visages
+#    x 3000 fenêtres de 20 images d'une photo bougée dans tous les sens : acceptée à
+#    tort dans 3.6 % des fenêtres au seuil 0.25, 0.02 % à 0.35, 0 % à 0.40 (le pire
+#    cas est un petit visage flou). Une vraie tête qui tourne : amplitude 0.5 à 0.85.
+LIVENESS_PARALLAX = float(os.getenv("FACE_LIVENESS_PARALLAX", "0.40"))      # étendue 10e-90e centile
+LIVENESS_PARALLAX_WINDOW = int(os.getenv("FACE_LIVENESS_PARALLAX_WINDOW", "20"))  # images observées
+# 2) Modèle d'InsightFace (liveness.onnx) en VETO seulement : sur une image webcam
+#    (visage ~100 px, JPEG), il a donné 0.91 à une photo sur téléphone contre 0.95
+#    à un vrai visage — inutilisable comme juge, utile contre les fraudes grossières.
+#    Décision sur la médiane des N dernières images (17 % des vrais visages du
+#    dataset passent sous 0.95 sur une image seule).
 LIVENESS_MODEL = os.getenv("FACE_LIVENESS_MODEL", "1") == "1"
-# Décision sur la MÉDIANE des N dernières images du visage suivi : sur une image
-# seule, 17 % des vrais visages du dataset passent sous 0.95 (flou, tête tournée).
-# Valeurs calibrées avec scripts/calibrer_vivacite.py.
 LIVENESS_WINDOW = int(os.getenv("FACE_LIVENESS_WINDOW", "7"))
-LIVENESS_LIVE_THRESHOLD = float(os.getenv("FACE_LIVENESS_LIVE", "0.80"))    # médiane >= : vivant
 LIVENESS_SPOOF_THRESHOLD = float(os.getenv("FACE_LIVENESS_SPOOF", "0.50"))  # médiane <  : fraude
-# Ancien critère (variance du ratio nez/yeux), utilisé seulement sans le modèle.
-LIVENESS_VAR_THRESHOLD = float(os.getenv("FACE_LIVENESS_VAR", "0.00007"))
 
 # --- Pointages ------------------------------------------------------------
 # Une personne n'est pointée qu'une fois par fenêtre (avant : toutes les 10 s,

@@ -51,6 +51,8 @@ export interface Health {
 export interface EnrollConfig {
   min_photos: number;
   max_photos: number;
+  /** décalage minimal du nez (repère yeux/bouche) exigé pour les poses Gauche / Droite */
+  enroll_turn: number;
 }
 
 export type Box = [number, number, number, number];
@@ -94,6 +96,8 @@ export interface CheckFaceResult {
   similarity?: number;
   background_faces?: number;
   live_score?: number;
+  /** position du nez dans le repère (yeux, bouche) : varie quand la tête tourne */
+  parallax?: number | null;
 }
 
 export interface Rejection {

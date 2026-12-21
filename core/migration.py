@@ -4,8 +4,8 @@ Import des anciennes données dans la base locale SQLite (core/store.py) :
   - docs/recognition_log.csv      -> pointages (marqués déjà synchronisés :
     ceux qui devaient aller dans Supabase y sont déjà).
 
-Lancé automatiquement au démarrage de la plateforme si la base locale est
-vide, ou à la main : python scripts/migrer_base_locale.py
+Lancé automatiquement au démarrage de la plateforme sur une base NEUVE (jamais
+utilisée), une seule fois, ou à la main : python scripts/migrer_base_locale.py
 Les fichiers d'origine ne sont ni modifiés ni supprimés.
 """
 
@@ -62,12 +62,18 @@ def import_csv_logs(store: LocalStore, csv_path: Path) -> int:
     return count
 
 
+MIGRATED_KEY = "migrated_from_npz"
+
+
 def migrate_if_needed(store: LocalStore, npz_path: Path, csv_path: Path) -> bool:
-    """Import unique : ne fait rien si la base locale contient déjà des personnes."""
-    if not store.is_empty() or not npz_path.exists():
+    """Import unique, sur une base neuve seulement. Avant, la condition était « aucune
+    personne » : après que l'opérateur avait retiré tout le monde, le redémarrage
+    suivant réimportait silencieusement les personnes de l'ancien .npz."""
+    if store.get_meta(MIGRATED_KEY) or not store.is_pristine() or not npz_path.exists():
         return False
     imported = import_npz(store, npz_path)
     logs = import_csv_logs(store, csv_path) if csv_path.exists() else 0
+    store.set_meta(MIGRATED_KEY, npz_path.name)
     print(f"[MIGRATION] {npz_path.name} -> {store.path.name} : {len(imported)} personnes, "
           f"{sum(imported.values())} embeddings, {logs} pointages importés.")
     return True

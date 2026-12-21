@@ -66,6 +66,11 @@ Webcam -> image -> SCRFD (détection + 5 points clés) -> alignement 112x112
   seuil de 0,40 (6 visages × 3 000 fenêtres ; 0,02 % à 0,35), alors qu'une vraie tête qui
   tourne atteint 0,5 à 0,85. Le statut est recalculé en continu, et remis à zéro si l'identité change sur
   une piste (photo présentée par un inconnu).
+  **À l'enrôlement par caméra**, les poses « Gauche » et « Droite » ne sont photographiées
+  que si la tête a vraiment tourné (décalage ≥ 0,30 par rapport à la photo de face, dans
+  des sens opposés), et le serveur refuse un enrôlement dont les photos caméra ont une
+  étendue < 0,50 (photo plate : 0,41 au plus mesuré ; vraie tête : 0,77 à 1,22). Les
+  photos importées en sont exemptées (fichiers fournis par l'opérateur connecté).
   Le modèle `liveness.onnx` d'InsightFace (≥ 2.2) sert de **veto** contre les fraudes
   grossières (médiane des 7 dernières images < 0,50) ; il n'est pas utilisé comme juge
   principal car, sur une image webcam, il a donné 0,91 à une photo sur téléphone contre

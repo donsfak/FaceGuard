@@ -14,6 +14,7 @@ import { PageHeader } from '../components/Layout';
 import { useToast } from '../components/Toast';
 import { grabFrame, useCamera, type Facing } from '../hooks/useCamera';
 import { plural } from '../lib/format';
+import { turnRuleFor, type TurnRule } from '../lib/turnRule';
 
 const POSES = [
   { short: 'Face', text: 'Regardez droit vers la caméra' },
@@ -36,7 +37,7 @@ const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const KNOWN_SIM = 0.55;         // au-delà : visage déjà enregistré sous un autre nom (comme le serveur)
 
 type Phase = 'idle' | 'capturing' | 'importing' | 'sending' | 'done';
-interface Photo { blob: Blob; url: string; source: 'camera' | 'import'; mirror: boolean }
+interface Photo { blob: Blob; url: string; source: 'camera' | 'import'; mirror: boolean; parallax?: number | null }
 interface Alert { kind: 'error' | 'warn'; content: ReactNode; sticky: boolean }
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -92,7 +93,7 @@ export default function RegisterPage() {
   const importRef = useRef<HTMLInputElement>(null);
   const camera = useCamera(videoRef, 'ou importez des photos');
 
-  const [limits, setLimits] = useState({ min: 8, max: 10 });
+  const [limits, setLimits] = useState({ min: 8, max: 10, turn: 0.3 });
   const [known, setKnown] = useState<string[]>([]);
   const [name, setName] = useState('');
   const [nameTouched, setNameTouched] = useState(false);
@@ -115,10 +116,11 @@ export default function RegisterPage() {
   const lastCheck = useRef<CheckFaceResult | null>(null);
   const cancelToken = useRef(0);
   const checking = useRef(false);
+  const turnRule = useRef<TurnRule | null>(null);
 
   useEffect(() => {
     api.config().then(c => {
-      setLimits({ min: c.min_photos, max: c.max_photos });
+      setLimits({ min: c.min_photos, max: c.max_photos, turn: c.enroll_turn });
       setPhotos(Array(c.max_photos).fill(null));
     }).catch(() => {});
     api.people().then(p => setKnown(p.map(x => x.name))).catch(() => {});
@@ -167,8 +169,11 @@ export default function RegisterPage() {
         if (!frame) throw new Error('capture');
         const res = await api.checkFace(frame, 'camera');
         lastCheck.current = res;
-        okStreak.current = res.status === 'ok' ? okStreak.current + 1 : 0;
-        setQuality({ kind: res.status === 'ok' ? 'ok' : 'bad', text: res.message });
+        // Pose « Gauche » / « Droite » : en plus d'une image nette, la tête doit avoir tourné.
+        const turnMessage = res.status === 'ok' && turnRule.current ? turnRule.current(res) : null;
+        const ok = res.status === 'ok' && !turnMessage;
+        okStreak.current = ok ? okStreak.current + 1 : 0;
+        setQuality({ kind: ok ? 'ok' : 'bad', text: turnMessage ?? res.message });
         const a = alertRef.current;
         if (looksLikeSomeoneElse(res)) {
           if (!a?.sticky) {
@@ -205,8 +210,11 @@ export default function RegisterPage() {
     setAlert(null);
     const token = ++cancelToken.current;
     setPhase('capturing');
+    // Copie locale : les photos prises pendant la boucle servent de référence aux suivantes.
+    const taken = [...photos];
     try {
       for (const [k, i] of indices.entries()) {
+        turnRule.current = turnRuleFor(i, taken, limits.turn);
         const left = indices.length - k;
         setCurrent(i);
         setInstruction({ step: `Photo ${i + 1} · ${left} restante${left > 1 ? 's' : ''}`, text: poses[i]!.text, countdown: '' });
@@ -217,15 +225,21 @@ export default function RegisterPage() {
           setInstruction(s => ({ ...s, countdown: `Ne bougez plus… ${n}` }));
           await sleep(350);
         }
-        if (lastCheck.current && lastCheck.current.status !== 'ok') await waitForGoodFrame(token);
+        // Revérifié après le compte à rebours : la personne a pu revenir de face.
+        const lc = lastCheck.current;
+        if (lc && (lc.status !== 'ok' || turnRule.current?.(lc))) await waitForGoodFrame(token);
         const blob = videoRef.current ? await grabFrame(videoRef.current, 1280, 0.92) : null;
         if (!blob) continue;
         const flash = flashRef.current;
         if (flash) { flash.classList.remove('go'); void flash.offsetWidth; flash.classList.add('go'); }
-        setPhoto(i, { blob, source: 'camera', mirror: camera.facing === 'user' });
+        const photo = { blob, source: 'camera' as const, mirror: camera.facing === 'user', parallax: lastCheck.current?.parallax };
+        taken[i] = { ...photo, url: '' };
+        setPhoto(i, photo);
       }
     } catch (e) {
       if ((e as Error).message !== 'cancelled') throw e;
+    } finally {
+      turnRule.current = null;
     }
     if (token === cancelToken.current) { setCurrent(-1); setPhase('idle'); }
   }

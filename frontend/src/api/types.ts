@@ -5,6 +5,14 @@
 export const UNKNOWN = 'Inconnu';
 export const SPOOF = 'FRAUDE DETECTEE';
 
+/** admin : tout ; viewer (lecteur) : tableau de bord, personnes, scanner. */
+export type Role = 'admin' | 'viewer';
+
+export interface SessionState {
+  authenticated: boolean;
+  role: Role | null;
+}
+
 export interface LogEntry {
   id?: number;
   timestamp: string;

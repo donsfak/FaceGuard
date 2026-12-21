@@ -36,7 +36,7 @@ def login(client, password=PASSWORD):
 
 
 def test_api_exige_une_connexion(client, store):
-    assert client.get("/api/session").json() == {"authenticated": False}
+    assert client.get("/api/session").json() == {"authenticated": False, "role": None}
     assert client.get("/api/logs").status_code == 401
     assert client.get("/api/people").status_code == 401
     alice = store.find_by_name("alice").id
@@ -67,7 +67,7 @@ def test_health_public_sans_details(client):
 def test_connexion(client):
     assert login(client, "faux").status_code == 401
     assert login(client).status_code == 204
-    assert client.get("/api/session").json() == {"authenticated": True}
+    assert client.get("/api/session").json() == {"authenticated": True, "role": "admin"}
     assert client.get("/api/logs").json()["stats"]["registered"] == 2
     assert client.get("/api/config").json() == {"min_photos": 8, "max_photos": 10, "enroll_turn": 0.30}
 
@@ -258,3 +258,48 @@ def test_check_face_renvoie_la_position_du_nez(client, engine, base_vectors):
                     data={"mode": "camera"}, headers=ORIGIN)
     assert r.json()["status"] == "ok" and r.json()["parallax"] is not None
     assert client.get("/api/config").json()["enroll_turn"] == 0.30
+
+
+# --------------------------------------------------------------------- rôles
+VIEWER = "lecteur-de-test"
+
+
+def test_session_indique_le_role(client):
+    assert client.get("/api/session").json() == {"authenticated": False, "role": None}
+    login(client)
+    assert client.get("/api/session").json() == {"authenticated": True, "role": "admin"}
+    client.delete("/api/session", headers=ORIGIN)
+    login(client, VIEWER)
+    assert client.get("/api/session").json() == {"authenticated": True, "role": "viewer"}
+
+
+def test_lecteur_consulte_sans_modifier(client, store):
+    login(client, VIEWER)
+    alice = store.find_by_name("alice").id
+    # Consultation : tableau de bord, personnes, miniatures, état, scanner.
+    assert client.get("/api/logs").status_code == 200
+    assert len(client.get("/api/people").json()) == 2
+    assert client.get("/health").json()["people"] == 2
+    with client.websocket_connect("/ws/detect", headers=ORIGIN) as ws:
+        ws.send_text("pas une image")
+        assert ws.receive_json()["error"] == "image invalide"
+    # Modification : refusée (403), et la base n'a pas changé.
+    assert client.delete(f"/api/people/{alice}", headers=ORIGIN).status_code == 403
+    assert client.post(f"/api/people/{alice}/rename", json={"name": "X"}, headers=ORIGIN).status_code == 403
+    assert client.post("/api/check-face", files={"file": ("c.jpg", b"x", "image/jpeg")},
+                       headers=ORIGIN).status_code == 403
+    assert client.post("/api/enrollments", data={"name": "Y"}, files=[("files", ("a.jpg", b"x", "image/jpeg"))],
+                       headers=ORIGIN).status_code == 403
+    assert store.get_person(alice).display_name == "alice"
+
+
+def test_ancienne_session_sans_role_reste_admin():
+    # Sessions ouvertes avant l'arrivée des rôles : la valeur stockée était True.
+    import auth
+
+    class Conn:
+        session = {auth.SESSION_KEY: True}
+
+    assert auth.session_role(Conn()) is auth.Role.ADMIN
+    Conn.session = {auth.SESSION_KEY: "inconnu"}
+    assert auth.session_role(Conn()) is None

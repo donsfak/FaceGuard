@@ -6,6 +6,7 @@ import { Avatar } from '../components/Avatar';
 import { Icon } from '../components/Icon';
 import { PageHeader } from '../components/Layout';
 import { StatusBadge } from '../components/StatusBadge';
+import { useAuth } from '../hooks/useAuth';
 import { useInterval } from '../hooks/useInterval';
 import { fmtDateTime, fmtRelative, fmtTime, isAlert, isToday, percent } from '../lib/format';
 
@@ -190,12 +191,13 @@ function Stats({ data }: { data: Dashboard | null }) {
 }
 
 function Presence({ data }: { data: Dashboard }) {
+  const { isAdmin } = useAuth();
   const { stats, logs, person_ids: ids } = data;
   if (stats.registered === 0) {
     return (
       <div className="empty">
         <strong>Aucune personne enregistrée</strong>
-        <Link className="btn btn-primary" to="/register">Enrôler une personne</Link>
+        {isAdmin && <Link className="btn btn-primary" to="/register">Enrôler une personne</Link>}
       </div>
     );
   }

@@ -1,9 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { api, UNAUTHORIZED_EVENT } from '../api/client';
+import type { Role } from '../api/types';
 
 type State = 'loading' | 'in' | 'out';
 interface Auth {
   state: State;
+  role: Role | null;
+  /** administrateur : peut enrôler, renommer, retirer (le serveur le vérifie aussi) */
+  isAdmin: boolean;
   login: (password: string) => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -18,24 +22,41 @@ export function useAuth(): Auth {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<State>('loading');
+  const [role, setRole] = useState<Role | null>(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      const s = await api.session();
+      setRole(s.role);
+      setState(s.authenticated ? 'in' : 'out');
+    } catch {
+      setRole(null);
+      setState('out');
+    }
+  }, []);
 
   useEffect(() => {
-    api.session().then(s => setState(s.authenticated ? 'in' : 'out')).catch(() => setState('out'));
+    refresh();
     // Toute réponse 401 de l'API (session expirée, serveur redémarré) ramène à la connexion.
-    const onUnauthorized = () => setState('out');
+    const onUnauthorized = () => { setRole(null); setState('out'); };
     window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
     return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
-  }, []);
+  }, [refresh]);
 
   const login = useCallback(async (password: string) => {
     await api.login(password);
-    setState('in');
-  }, []);
+    await refresh();                  // le rôle dépend du mot de passe utilisé
+  }, [refresh]);
 
   const logout = useCallback(async () => {
     await api.logout().catch(() => {});
+    setRole(null);
     setState('out');
   }, []);
 
-  return <AuthContext.Provider value={{ state, login, logout }}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={{ state, role, isAdmin: role === 'admin', login, logout }}>
+      {children}
+    </AuthContext.Provider>
+  );
 }

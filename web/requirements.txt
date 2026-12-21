@@ -2,7 +2,6 @@
 fastapi>=0.110
 uvicorn[standard]>=0.29     # [standard] inclut le support WebSocket
 python-multipart>=0.0.9     # requis par FastAPI pour Form(...) / File(...) (enrôlement)
-jinja2>=3.1                 # requis par Jinja2Templates
 python-dotenv>=1.0
 itsdangerous>=2.1           # signature du cookie de session (SessionMiddleware)
 supabase>=2.0               # optionnel : sans .env, les pointages vont dans docs/recognition_log.csv

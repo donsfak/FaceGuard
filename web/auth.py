@@ -5,7 +5,8 @@ pouvait enrôler, supprimer une personne ou lire les pointages).
 Principe, volontairement simple pour un poste de contrôle :
   - un mot de passe opérateur (variable FACEGUARD_ADMIN_PASSWORD) ;
   - après connexion, une session signée dans un cookie HttpOnly, SameSite=Strict ;
-  - toutes les pages et API exigent la session, sauf /login, /static et /health ;
+  - toute l'API (/api/*) exige la session, sauf /api/session (connexion) ; les
+    fichiers de l'interface React et /health sont publics (ils ne contiennent aucune donnée) ;
   - protection CSRF : toute requête qui modifie quelque chose (POST...) doit
     venir de ce site (en-tête Origin ou Referer), en plus du SameSite=Strict ;
   - le WebSocket vérifie la session ET l'origine (sinon un autre site ouvert
@@ -20,11 +21,11 @@ import secrets
 import threading
 import time
 from pathlib import Path
-from urllib.parse import quote, urlsplit
+from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 from fastapi import Request
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import HTTPConnection
 
@@ -32,8 +33,8 @@ from starlette.requests import HTTPConnection
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
 SESSION_KEY = "operator"
-PUBLIC_PREFIXES = ("/static/",)
-PUBLIC_PATHS = {"/login", "/health"}
+PROTECTED_PREFIX = "/api/"
+PUBLIC_PATHS = {"/api/session"}
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 # Limitation des essais de mot de passe : 5 échecs par adresse IP et par 5 minutes.
@@ -105,14 +106,6 @@ def same_origin(conn: HTTPConnection) -> bool:
     return urlsplit(source).netloc == conn.headers.get("host")
 
 
-def safe_next(target: str | None) -> str:
-    """Redirection après connexion : chemin local uniquement (pas de //autre-site)."""
-    # "/\\autre-site" : les navigateurs lisent le "\" comme un "/".
-    if target and target.startswith("/") and not target.startswith(("//", "/\\")):
-        return target
-    return "/"
-
-
 class AuthMiddleware(BaseHTTPMiddleware):
     """Requêtes HTTP uniquement : le WebSocket est vérifié dans son endpoint."""
 
@@ -120,9 +113,6 @@ class AuthMiddleware(BaseHTTPMiddleware):
         path = request.url.path
         if request.method in UNSAFE_METHODS and not same_origin(request):
             return JSONResponse({"detail": "Requête refusée (origine inconnue)."}, status_code=403)
-        if path in PUBLIC_PATHS or path.startswith(PUBLIC_PREFIXES) or is_authenticated(request):
+        if not path.startswith(PROTECTED_PREFIX) or path in PUBLIC_PATHS or is_authenticated(request):
             return await call_next(request)
-        wants_html = request.method == "GET" and "text/html" in request.headers.get("accept", "")
-        if wants_html:
-            return RedirectResponse(f"/login?next={quote(path)}", status_code=303)
         return JSONResponse({"detail": "Authentification requise."}, status_code=401)

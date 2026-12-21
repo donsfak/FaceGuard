@@ -32,3 +32,7 @@ env/
 
 # Anciennes versions conservées en local uniquement
 legacy/
+
+# Interface React compilée (npm run build dans frontend/)
+web/spa/
+frontend/node_modules/

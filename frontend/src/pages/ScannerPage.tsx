@@ -35,7 +35,7 @@ export default function ScannerPage() {
 
   // État mutable de la boucle d'envoi (ne doit pas provoquer de rendu).
   const loop = useRef({ ws: null as WebSocket | null, waiting: false, scale: 1, sendTimer: 0, reconnectTimer: 0,
-    attempts: 0, respTimes: [] as number[], paused: false, closed: false });
+    attempts: 0, respTimes: [] as number[], paused: false });
 
   // --- Canvas aligné sur la vidéo -------------------------------------------------
   const syncSize = useCallback(() => {
@@ -93,11 +93,20 @@ export default function ScannerPage() {
       + (data.processing_ms != null ? ` · ${Math.round(data.processing_ms)} ms · ${fps.toFixed(1)} img/s` : ''));
   }, [redraw]);
 
+  // Lu à travers une référence : basculer le miroir ou les points du visage change
+  // handleResult, et ne doit PAS rouvrir le WebSocket (le serveur repartirait d'un
+  // suivi vierge : la vivacité déjà validée serait perdue).
+  const handleRef = useRef(handleResult);
+  useEffect(() => { handleRef.current = handleResult; }, [handleResult]);
+
   useEffect(() => {
     const l = loop.current;
-    l.closed = false;
+    // Drapeau propre à CETTE exécution de l'effet : une connexion fermée par le nettoyage
+    // ne doit jamais se reconnecter, même si son « onclose » arrive plus tard.
+    let disposed = false;
     const connect = () => {
       window.clearTimeout(l.reconnectTimer);
+      if (disposed) return;
       const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/detect`);
       l.ws = ws;
       setLive({ kind: 'warn', text: "Connexion à l'IA…" });
@@ -108,7 +117,7 @@ export default function ScannerPage() {
       };
       ws.onclose = ev => {
         l.waiting = false;
-        if (l.closed) return;
+        if (disposed || l.ws !== ws) return;
         if (ev.code === 1008) { window.dispatchEvent(new Event(UNAUTHORIZED_EVENT)); return; }  // session expirée
         l.attempts++;
         const delay = Math.min(1000 * l.attempts, 5000);
@@ -119,7 +128,7 @@ export default function ScannerPage() {
         try {
           const now = performance.now();
           l.respTimes = [...l.respTimes, now].filter(t => now - t < 3000);
-          if (!l.paused) handleResult(JSON.parse(ev.data) as DetectMessage);
+          if (!l.paused && !disposed) handleRef.current(JSON.parse(ev.data) as DetectMessage);
         } catch (e) {
           console.error('Réponse illisible', e);
         } finally {
@@ -132,13 +141,13 @@ export default function ScannerPage() {
     const onVisible = () => { if (!document.hidden) scheduleSend(0); };
     document.addEventListener('visibilitychange', onVisible);
     return () => {
-      l.closed = true;
+      disposed = true;
       window.clearTimeout(l.sendTimer);
       window.clearTimeout(l.reconnectTimer);
       l.ws?.close();
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [handleResult, scheduleSend]);
+  }, [scheduleSend]);
 
   // --- Caméra --------------------------------------------------------------------------
   useEffect(() => { camera.start('user'); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -191,9 +200,9 @@ export default function ScannerPage() {
       redraw(facesRef.current);
     };
     const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement;
-      if (target.closest('input, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (target.closest('button') && e.key === ' ') return;
+      const target = e.target instanceof Element ? e.target : null;
+      if (target?.closest('input, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (target?.closest('button') && e.key === ' ') return;
       const k = e.key.toLowerCase();
       if (k === ' ') { e.preventDefault(); togglePause(); }
       else if (k === 'm') setMirrored(!mirrored);

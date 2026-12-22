@@ -1,0 +1,65 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import ScannerPage from './ScannerPage';
+
+/** Faux WebSocket : compte les connexions ouvertes par la page. */
+class FakeSocket {
+  static instances: FakeSocket[] = [];
+  static OPEN = 1;
+  readyState = 1;
+  onopen: (() => void) | null = null;
+  onclose: ((ev: { code: number }) => void) | null = null;
+  onmessage: ((ev: { data: string }) => void) | null = null;
+  closed = false;
+  constructor(readonly url: string) { FakeSocket.instances.push(this); }
+  send() {}
+  close() { this.closed = true; this.readyState = 3; }
+}
+
+beforeEach(() => {
+  FakeSocket.instances = [];
+  vi.stubGlobal('WebSocket', FakeSocket);
+  // jsdom n'a ni canvas 2D ni caméra : le minimum pour que la page s'affiche.
+  const ctx = new Proxy({ canvas: { width: 640, height: 480 } }, {
+    get: (target, key) => (key in target ? (target as Record<string | symbol, unknown>)[key] : () => ({ width: 10 })),
+  });
+  HTMLCanvasElement.prototype.getContext = vi.fn(() => ctx) as unknown as HTMLCanvasElement['getContext'];
+  globalThis.fetch = vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ logs: [] }) })) as unknown as typeof fetch;
+});
+afterEach(() => vi.unstubAllGlobals());
+
+function renderScanner() {
+  render(
+    <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <ScannerPage />
+    </MemoryRouter>,
+  );
+}
+
+it("basculer le miroir ou les points du visage ne rouvre pas le WebSocket", async () => {
+  renderScanner();
+  await act(async () => {});
+  expect(FakeSocket.instances).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Effet miroir' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Afficher les points du visage' }));
+  fireEvent.keyDown(document.body, { key: 'm' });
+  await act(async () => {});
+  // Avant le correctif : une nouvelle connexion (et un suivi vierge côté serveur) à chaque bascule.
+  expect(FakeSocket.instances).toHaveLength(1);
+  expect(FakeSocket.instances[0]!.closed).toBe(false);
+});
+
+it("une connexion fermée en quittant la page ne se reconnecte pas", async () => {
+  vi.useFakeTimers();
+  render(
+    <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <ScannerPage />
+    </MemoryRouter>,
+  ).unmount();
+  const first = FakeSocket.instances[0]!;
+  expect(first.closed).toBe(true);
+  first.onclose?.({ code: 1006 });           // l'événement « close » arrive après le nettoyage
+  vi.advanceTimersByTime(10000);
+  expect(FakeSocket.instances).toHaveLength(1);
+  vi.useRealTimers();
+});

@@ -69,7 +69,7 @@ def test_connexion(client):
     assert login(client).status_code == 204
     assert client.get("/api/session").json() == {"authenticated": True, "role": "admin"}
     assert client.get("/api/logs").json()["stats"]["registered"] == 2
-    assert client.get("/api/config").json() == {"min_photos": 8, "max_photos": 10, "enroll_turn": 0.30}
+    assert client.get("/api/config").json() == {"min_photos": 8, "max_photos": 10, "enroll_turn": 0.30, "duplicate_sim": 0.55}
 
 
 def test_trop_d_essais_bloque(client):

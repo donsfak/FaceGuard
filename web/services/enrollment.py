@@ -44,7 +44,8 @@ class Upload:
 
 
 def enrollment_limits() -> dict:
-    return {"min_photos": MIN_PHOTOS, "max_photos": MAX_PHOTOS, "enroll_turn": config.ENROLL_TURN}
+    return {"min_photos": MIN_PHOTOS, "max_photos": MAX_PHOTOS, "enroll_turn": config.ENROLL_TURN,
+            "duplicate_sim": DUPLICATE_SIM}
 
 
 class EnrollmentService:

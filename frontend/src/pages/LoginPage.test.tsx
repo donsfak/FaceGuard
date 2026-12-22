@@ -11,7 +11,8 @@ it('affiche l’erreur puis redirige vers la page demandée', async () => {
   const fetchMock = vi.fn()
     .mockImplementationOnce(() => respond(200, { authenticated: false }))       // GET /api/session
     .mockImplementationOnce(() => respond(401, { detail: 'Mot de passe incorrect.' }))
-    .mockImplementationOnce(() => respond(204));
+    .mockImplementationOnce(() => respond(204))                                  // POST /api/session
+    .mockImplementationOnce(() => respond(200, { authenticated: true, role: 'admin' }));  // rôle
   globalThis.fetch = fetchMock as unknown as typeof fetch;
 
   render(
@@ -34,4 +35,5 @@ it('affiche l’erreur puis redirige vers la page demandée', async () => {
   fireEvent.change(input, { target: { value: 'bon' } });
   fireEvent.click(screen.getByRole('button', { name: /se connecter/i }));
   await waitFor(() => expect(screen.getByText('page personnes')).toBeInTheDocument());
+  expect(fetchMock).toHaveBeenCalledTimes(4);
 });

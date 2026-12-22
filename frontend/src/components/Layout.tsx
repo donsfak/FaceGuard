@@ -4,10 +4,10 @@ import { useAuth } from '../hooks/useAuth';
 import { useHealth } from '../hooks/useHealth';
 import { Icon, type IconName } from './Icon';
 
-const NAV: { to: string; label: string; icon: IconName }[] = [
+const NAV: { to: string; label: string; icon: IconName; adminOnly?: boolean }[] = [
   { to: '/', label: 'Tableau de bord', icon: 'grid' },
   { to: '/scanner', label: 'Scanner', icon: 'scan' },
-  { to: '/register', label: 'Enrôler', icon: 'user-plus' },
+  { to: '/register', label: 'Enrôler', icon: 'user-plus', adminOnly: true },
   { to: '/people', label: 'Personnes', icon: 'users' },
 ];
 
@@ -44,7 +44,7 @@ function Brand({ withSub = false }: { withSub?: boolean }) {
 }
 
 export function Layout({ children }: { children: ReactNode }) {
-  const { logout } = useAuth();
+  const { logout, isAdmin } = useAuth();
   return (
     <>
       <a className="skip-link" href="#main">Aller au contenu</a>
@@ -62,7 +62,7 @@ export function Layout({ children }: { children: ReactNode }) {
         <nav className="sidebar" aria-label="Navigation principale">
           <Brand withSub />
           <div className="nav-links">
-            {NAV.map(item => (
+            {NAV.filter(item => isAdmin || !item.adminOnly).map(item => (
               <NavLink key={item.to} to={item.to} end={item.to === '/'}
                 className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
                 <Icon name={item.icon} /><span>{item.label}</span>
@@ -70,8 +70,9 @@ export function Layout({ children }: { children: ReactNode }) {
             ))}
           </div>
           <div className="logout-form">
-            <button type="button" className="btn btn-ghost btn-block" onClick={logout}>
-              <Icon name="logout" />Se déconnecter
+            <button type="button" className="btn btn-ghost btn-block" onClick={logout}
+              title={isAdmin ? 'Connecté en administrateur' : 'Connecté en lecteur (consultation et pointage)'}>
+              <Icon name="logout" />Se déconnecter{isAdmin ? '' : ' (lecteur)'}
             </button>
           </div>
           <SystemStatus />

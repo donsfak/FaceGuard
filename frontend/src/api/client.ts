@@ -1,6 +1,6 @@
 // Accès à l'API FastAPI. Même origine : le cookie de session part tout seul.
 import type {
-  CheckFaceResult, Dashboard, EnrollConfig, EnrollResult, Health, PersonSummary, Rejection,
+  CheckFaceResult, Dashboard, EnrollConfig, EnrollResult, Health, PersonSummary, Rejection, SessionState,
 } from './types';
 
 /** Émis quand le serveur répond 401 : la session a expiré (ou le serveur a redémarré). */
@@ -45,7 +45,7 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
 const json = (data: unknown): RequestInit => ({ body: JSON.stringify(data) });
 
 export const api = {
-  session: () => request<{ authenticated: boolean }>('/api/session'),
+  session: () => request<SessionState>('/api/session'),
   login: (password: string) => request<null>('/api/session', { method: 'POST', ...json({ password }) }),
   logout: () => request<null>('/api/session', { method: 'DELETE' }),
   health: () => request<Health>('/health'),

@@ -132,12 +132,20 @@ WebSocket sont relayés vers le port 8001).
 | `/people` | personnes connues : recherche, renommage, retrait |
 | `/login` | connexion de l'opérateur, exigée par toutes les autres pages |
 
-**Connexion** : la plateforme est réservée à l'opérateur. Définir son mot de passe dans
-`web/.env` (sinon un mot de passe temporaire est généré et affiché dans la console à chaque
-démarrage) :
+**Connexion** : deux rôles, chacun avec son mot de passe dans `web/.env` (sans mot de passe
+admin, un mot de passe temporaire est généré et affiché dans la console à chaque démarrage) :
+
+| Rôle | Peut |
+|---|---|
+| **admin** (`FACEGUARD_ADMIN_PASSWORD`) | tout : enrôler, renommer, retirer, consulter, scanner |
+| **lecteur** (`FACEGUARD_VIEWER_PASSWORD`, facultatif) | tableau de bord, liste des personnes, scanner (poste de pointage) |
+
+Le rôle est vérifié par le serveur (403 sinon) ; l'interface masque en plus ce que le
+lecteur ne peut pas faire.
 
 ```
 FACEGUARD_ADMIN_PASSWORD=un-mot-de-passe-long
+FACEGUARD_VIEWER_PASSWORD=un-autre-mot-de-passe        # facultatif : compte lecteur
 FACEGUARD_SECRET_KEY=une-longue-chaine-aleatoire   # garde les sessions valides après un redémarrage
 FACEGUARD_SECURE_COOKIES=1                         # uniquement derrière HTTPS
 ```
@@ -243,8 +251,12 @@ core/                   cœur IA partagé par les scripts et le web
   tracking.py           suivi des visages, vote temporel, vivacité (modèle ou géométrique)
   drawing.py            affichage OpenCV (nom au-dessus du visage)
 src/                    01 capture · 02 encodage · 03 webcam · 04 évaluation
-web/                    API FastAPI : app.py, auth.py (connexion), engine/stream.py (WebSocket),
-                        database/crud.py (synchronisation Supabase) ; sert web/spa/ (interface compilée)
+web/                    API FastAPI ; sert web/spa/ (interface compilée)
+  app.py                assemblage : démarrage, middlewares, routeurs, erreurs métier -> HTTP
+  auth.py               session, rôles admin / lecteur, CSRF, limitation des essais
+  routers/              routes par domaine : session, people, enrollment, attendance, system
+  services/             règles métier sans FastAPI : enrôlement, personnes, tableau de bord
+  engine/stream.py      WebSocket du scanner ; database/crud.py : synchronisation Supabase
 frontend/               interface React + TypeScript (Vite) : src/pages, src/components,
                         src/hooks (caméra, session), src/api (client typé de l'API)
 tests/                  tests pytest (moteur, suivi, pointages, API et sécurité)

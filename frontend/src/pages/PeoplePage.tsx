@@ -6,6 +6,7 @@ import { Avatar } from '../components/Avatar';
 import { Icon } from '../components/Icon';
 import { PageHeader } from '../components/Layout';
 import { useToast } from '../components/Toast';
+import { useAuth } from '../hooks/useAuth';
 import { fmtRelative } from '../lib/format';
 
 /** Boîte de dialogue native (<dialog>) pilotée par React : ouverte tant que `open`. */
@@ -28,6 +29,7 @@ function Modal({ open, onClose, labelledBy, children }: {
 
 export default function PeoplePage() {
   const toast = useToast();
+  const { isAdmin } = useAuth();
   const [people, setPeople] = useState<PersonSummary[] | null>(null);
   const [query, setQuery] = useState('');
   const [toDelete, setToDelete] = useState<PersonSummary | null>(null);
@@ -95,7 +97,7 @@ export default function PeoplePage() {
               style={{ minHeight: 40 }} value={query} onChange={e => setQuery(e.target.value)} />
           </div>
         )}
-        <Link to="/register" className="btn btn-primary"><Icon name="user-plus" />Enrôler une personne</Link>
+        {isAdmin && <Link to="/register" className="btn btn-primary"><Icon name="user-plus" />Enrôler une personne</Link>}
       </PageHeader>
 
       {!!visible.length && (
@@ -122,7 +124,7 @@ export default function PeoplePage() {
                     <Icon name="check" />{person.count} photos
                   </span>
                 )}
-                <span className="person-actions">
+                {isAdmin && <span className="person-actions">
                   <button type="button" className="btn btn-ghost btn-icon" title="Renommer" aria-label={`Renommer ${person.name}`}
                     onClick={() => openRename(person)}>
                     <Icon name="edit" />
@@ -131,7 +133,7 @@ export default function PeoplePage() {
                     onClick={() => setToDelete(person)}>
                     <Icon name="trash" />Retirer
                   </button>
-                </span>
+                </span>}
               </div>
             </article>
           ))}
@@ -147,7 +149,7 @@ export default function PeoplePage() {
           <Icon name="users" />
           <strong>Aucune personne enregistrée</strong>
           <span>Enrôlez une première personne pour que le scanner puisse la reconnaître.</span>
-          <Link to="/register" className="btn btn-primary"><Icon name="user-plus" />Enrôler une personne</Link>
+          {isAdmin && <Link to="/register" className="btn btn-primary"><Icon name="user-plus" />Enrôler une personne</Link>}
         </div>
       )}
 

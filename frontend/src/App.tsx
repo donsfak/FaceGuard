@@ -16,7 +16,7 @@ const TITLES: Record<string, string> = {
 };
 
 function Routed() {
-  const { state } = useAuth();
+  const { state, isAdmin } = useAuth();
   const location = useLocation();
 
   useEffect(() => {
@@ -35,7 +35,7 @@ function Routed() {
       <Routes>
         <Route path="/" element={<DashboardPage />} />
         <Route path="/scanner" element={<ScannerPage />} />
-        <Route path="/register" element={<RegisterPage />} />
+        <Route path="/register" element={isAdmin ? <RegisterPage /> : <Navigate to="/" replace />} />
         <Route path="/people" element={<PeoplePage />} />
         <Route path="/login" element={<Navigate to="/" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />

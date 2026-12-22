@@ -34,7 +34,6 @@ const STABLE_CHECKS = 2;        // vérifications « ok » consécutives avant l
 const CHECK_PAUSE_MS = 250;     // pause entre deux vérifications
 const IMPORT_MAX_SIDE = 1600;   // les photos importées sont réduites avant l'envoi
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
-const KNOWN_SIM = 0.55;         // au-delà : visage déjà enregistré sous un autre nom (comme le serveur)
 
 type Phase = 'idle' | 'capturing' | 'importing' | 'sending' | 'done';
 interface Photo { blob: Blob; url: string; source: 'camera' | 'import'; mirror: boolean; parallax?: number | null }
@@ -93,7 +92,8 @@ export default function RegisterPage() {
   const importRef = useRef<HTMLInputElement>(null);
   const camera = useCamera(videoRef, 'ou importez des photos');
 
-  const [limits, setLimits] = useState({ min: 8, max: 10, turn: 0.3 });
+  // Valeurs par défaut remplacées par celles du serveur (/api/config) : une seule source.
+  const [limits, setLimits] = useState({ min: 8, max: 10, turn: 0.3, duplicateSim: 0.55 });
   const [known, setKnown] = useState<string[]>([]);
   const [name, setName] = useState('');
   const [nameTouched, setNameTouched] = useState(false);
@@ -112,6 +112,7 @@ export default function RegisterPage() {
   const nameRef = useRef(name); nameRef.current = name;
   const alertRef = useRef(alert); alertRef.current = alert;
   const cameraReady = useRef(camera.ready); cameraReady.current = camera.ready;
+  const limitsRef = useRef(limits); limitsRef.current = limits;
   const okStreak = useRef(0);
   const lastCheck = useRef<CheckFaceResult | null>(null);
   const cancelToken = useRef(0);
@@ -120,7 +121,7 @@ export default function RegisterPage() {
 
   useEffect(() => {
     api.config().then(c => {
-      setLimits({ min: c.min_photos, max: c.max_photos, turn: c.enroll_turn });
+      setLimits({ min: c.min_photos, max: c.max_photos, turn: c.enroll_turn, duplicateSim: c.duplicate_sim });
       setPhotos(Array(c.max_photos).fill(null));
     }).catch(() => {});
     api.people().then(p => setKnown(p.map(x => x.name))).catch(() => {});
@@ -154,7 +155,7 @@ export default function RegisterPage() {
 
   // Prévient AVANT l'enregistrement si ce visage est déjà connu sous un autre nom.
   const looksLikeSomeoneElse = (res: CheckFaceResult) =>
-    res.status === 'ok' && !!res.known_as && (res.similarity ?? 0) >= KNOWN_SIM
+    res.status === 'ok' && !!res.known_as && (res.similarity ?? 0) >= limitsRef.current.duplicateSim
     && res.known_as.toLowerCase() !== nameRef.current.trim().toLowerCase();
 
   // --- Contrôle qualité continu ---------------------------------------------------

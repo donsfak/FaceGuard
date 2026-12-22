@@ -1,13 +1,38 @@
 # FaceGuard — Détection et reconnaissance faciale en temps réel
 
-Système qui capte le flux d'une webcam, détecte tous les visages présents, reconnaît
-les personnes enregistrées et affiche un cadre et leur nom au-dessus de chaque visage
-(ou « Inconnu »). Deux interfaces : une fenêtre OpenCV (scripts `src/`) et une
-plateforme web avec tableau de bord de présence (`web/`).
+Système de contrôle d'accès par reconnaissance faciale : il capte le flux d'une webcam,
+détecte tous les visages présents, reconnaît les personnes enregistrées, affiche un cadre
+et leur nom au-dessus de chaque visage (ou « Inconnu »), vérifie qu'il s'agit d'un vrai
+visage et non d'une photo, puis enregistre les pointages.
+
+Deux interfaces partagent le même cœur IA (`core/`) :
+
+- une **plateforme web** (API FastAPI + interface React) : scanner, enrôlement guidé,
+  tableau de bord de présence, gestion des personnes, deux rôles (admin / lecteur) ;
+- des **scripts** en ligne de commande (`src/`) : capture du dataset, encodage,
+  reconnaissance dans une fenêtre OpenCV, évaluation.
 
 > 📄 **Rapport de projet complet (PDF, 14 pages)** : [`docs/FaceGuard_rapport_projet.pdf`](docs/FaceGuard_rapport_projet.pdf) — toutes les étapes, des choix techniques à l'évaluation.
 
-## Résultats (dataset de 5 personnes, seuil 0.45)
+## Sommaire
+
+- [Résultats](#résultats)
+- [Captures d'écran](#captures-décran)
+- [Démarrage rapide](#démarrage-rapide)
+- [Fonctionnement](#fonctionnement)
+- [Anti-fraude (vivacité)](#anti-fraude-vivacité)
+- [Plateforme web](#plateforme-web)
+- [Scripts en ligne de commande](#scripts-en-ligne-de-commande)
+- [Données et confidentialité](#données-et-confidentialité)
+- [Réglages](#réglages)
+- [Docker](#docker)
+- [Tests et qualité](#tests-et-qualité)
+- [Organisation du code](#organisation-du-code)
+- [Limites](#limites)
+
+## Résultats
+
+Évaluation sur un dataset de 5 personnes, seuil de similarité 0.45 :
 
 | Test | Résultat |
 |---|---|
@@ -17,7 +42,11 @@ plateforme web avec tableau de bord de présence (`web/`).
 | Equal Error Rate (comparaison de paires) | 0,10 % |
 
 Détails, graphiques et temps de traitement : [`docs/evaluation_report.md`](docs/evaluation_report.md)
-(régénéré par `python src/04_evaluate.py`).
+(régénéré par `python src/04_evaluate.py`). Les distributions de similarité sont bien
+séparées (`docs/similarity_distribution.png`) ; le compromis FAR / FRR selon le seuil est
+dans `docs/threshold_tradeoff.png`.
+
+![Distribution des similarités](docs/similarity_distribution.png)
 
 ## Captures d'écran
 
@@ -29,17 +58,40 @@ Les visages ont été pixelisés dans ces captures (données personnelles).
 | **Tableau de bord** | **Personnes enregistrées** |
 | ![Tableau de bord](docs/screenshots/tableau_de_bord.png) | ![Personnes](docs/screenshots/personnes.png) |
 
-Courbes d'évaluation : `docs/similarity_distribution.png` (les deux distributions de similarité
-sont bien séparées) et `docs/threshold_tradeoff.png` (compromis FAR / FRR selon le seuil).
+## Démarrage rapide
 
-![Distribution des similarités](docs/similarity_distribution.png)
+Prérequis : Python 3.10 à 3.12, Node.js 20+ (pour compiler l'interface), une webcam.
+
+```bash
+# 1. Dépendances Python (dans un environnement virtuel)
+python3 -m venv ~/.venvs/faceguard && source ~/.venvs/faceguard/bin/activate
+pip install -r web/requirements.txt
+
+# 2. Interface web (à recompiler après chaque modification de frontend/)
+cd frontend && npm ci && npm run build && cd ..
+
+# 3. Mot de passe administrateur (et, si besoin, Supabase : voir plus bas)
+echo "FACEGUARD_ADMIN_PASSWORD=un-mot-de-passe-long" >> web/.env
+echo "FACEGUARD_SECRET_KEY=$(python -c 'import secrets; print(secrets.token_urlsafe(32))')" >> web/.env
+
+# 4. Lancement
+cd web && uvicorn app:app --host 127.0.0.1 --port 8001
+```
+
+Ouvrir http://127.0.0.1:8001, se connecter, enrôler une personne (page **Enrôler**), puis
+ouvrir le **Scanner**. Les modèles InsightFace `buffalo_l` (~280 Mo) et le modèle de
+vivacité (1,5 Mo, empreinte SHA-256 vérifiée) sont téléchargés au premier lancement.
+
+Le navigateur n'autorise la caméra qu'en HTTPS, sauf sur `localhost` / `127.0.0.1` :
+pour utiliser le scanner depuis un autre appareil, servir la plateforme en HTTPS.
 
 ## Fonctionnement
 
 ```
 Webcam -> image -> SCRFD (détection + 5 points clés) -> alignement 112x112
        -> ArcFace (embedding 512-D, norme 1) -> FAISS (k plus proches voisins)
-       -> vote k-NN + seuil de similarité -> lissage sur plusieurs images -> affichage
+       -> vote k-NN + seuil de similarité -> suivi et vote sur plusieurs images
+       -> épreuve de vivacité -> affichage + pointage
 ```
 
 - **Détection vs reconnaissance** : SCRFD répond à « où sont les visages ? », ArcFace
@@ -55,147 +107,179 @@ Webcam -> image -> SCRFD (détection + 5 points clés) -> alignement 112x112
   descend rarement sous 0.45 (voir `docs/similarity_distribution.png`).
 - **Vote k-NN (k=3)** : l'identité doit être confirmée par plusieurs voisins, ce qui limite
   les faux positifs dus à une seule photo trompeuse.
-- **Lissage temporel** : chaque visage est suivi d'une image à l'autre ; le nom affiché
+- **Suivi temporel** : chaque visage est suivi d'une image à l'autre ; le nom affiché
   est le vote majoritaire des 15 dernières prédictions.
-- **Anti-fraude (vivacité)** : une photo est plate, une tête est en 3D. Le nez est exprimé
-  dans le repère (yeux, bouche) : ces coordonnées ne changent pas quand on déplace,
-  tourne ou incline une photo (invariance affine), mais varient quand une vraie tête
-  tourne. Le scanner demande donc « tournez la tête » (épreuve active) et ne pointe
-  qu'une fois ce relief observé : sur des fenêtres de 20 images, une photo bougée dans
-  tous les sens (simulée : inclinaison, rotation, distance, JPEG) n'a jamais franchi le
-  seuil de 0,40 (6 visages × 3 000 fenêtres ; 0,02 % à 0,35), alors qu'une vraie tête qui
-  tourne atteint 0,5 à 0,85. Le statut est recalculé en continu, et remis à zéro si l'identité change sur
-  une piste (photo présentée par un inconnu).
-  **À l'enrôlement par caméra**, les poses « Gauche » et « Droite » ne sont photographiées
-  que si la tête a vraiment tourné (décalage ≥ 0,30 par rapport à la photo de face, dans
-  des sens opposés), et le serveur refuse un enrôlement dont les photos caméra ont une
-  étendue < 0,50 (photo plate : 0,41 au plus mesuré ; vraie tête : 0,77 à 1,22). Les
-  photos importées en sont exemptées (fichiers fournis par l'opérateur connecté).
-  Le modèle `liveness.onnx` d'InsightFace (≥ 2.2) sert de **veto** contre les fraudes
-  grossières (médiane des 7 dernières images < 0,50) ; il n'est pas utilisé comme juge
-  principal car, sur une image webcam, il a donné 0,91 à une photo sur téléphone contre
-  0,95 à un vrai visage. Calibration : `python scripts/calibrer_vivacite.py`.
+- **Identité stable** : chaque personne a un identifiant (UUID) indépendant de son nom.
+  On peut la renommer sans perdre ses embeddings ni son historique de pointages.
 
-## Installation
+## Anti-fraude (vivacité)
 
-Python 3.10 à 3.12 conseillé.
+Le risque principal d'un contrôle d'accès facial est la **photo** (ou l'écran) présentée
+à la caméra. FaceGuard combine deux mécanismes :
 
-```bash
-python3 -m venv venv && source venv/bin/activate
-pip install -r requirements.txt          # scripts src/ (webcam, encodage, évaluation)
-pip install -r web/requirements.txt      # plateforme web
+**1. Le relief (critère principal).** Une photo est plate, une tête est en 3D. Le nez est
+exprimé dans le repère formé par les yeux et la bouche : ces coordonnées ne changent pas
+quand on déplace, tourne ou incline une photo (invariance affine), mais varient quand une
+vraie tête tourne. Le scanner demande donc **« Tournez la tête »** (épreuve active, avec
+une consigne animée) et ne valide le visage, donc ne pointe, qu'une fois ce relief observé.
+
+| Mesure (`python scripts/calibrer_vivacite.py`) | Résultat |
+|---|---|
+| Photo bougée dans tous les sens (inclinaison, rotation, distance, JPEG), 6 visages × 3 000 fenêtres de 20 images | n'a **jamais** atteint le seuil de 0,40 (0,02 % à 0,35) |
+| Vraie tête qui tourne | 0,5 à 0,85 |
+
+Le statut est acquis tant que la même personne est suivie sans interruption ; il est
+perdu si l'identité change sur la piste (un inconnu qui présente la photo de quelqu'un),
+si le visage sort de l'image, ou sur veto du modèle.
+
+**À l'enrôlement par caméra**, les poses « Gauche » et « Droite » ne sont photographiées que
+si la tête a vraiment tourné (décalage ≥ 0,30 par rapport à la photo de face, dans des
+sens opposés), et le serveur refuse un enrôlement dont les photos caméra ont une étendue
+< 0,50 (photo plate : 0,41 au plus mesuré ; vraie tête : 0,77 à 1,22). Les photos
+importées en sont exemptées : ce sont des fichiers fournis par l'administrateur connecté.
+
+**2. Le modèle de vivacité d'InsightFace (veto).** `liveness.onnx` (InsightFace ≥ 2.2)
+estime la probabilité qu'un visage soit réel. Il déclare une fraude si la médiane de ses
+7 dernières images est < 0,50 (photo imprimée grossière, par exemple). Il n'est pas le
+juge principal : sur une image webcam (visage ~100 px, JPEG), il a donné 0,91 à une photo
+sur téléphone contre 0,95 à un vrai visage — inséparables par un seuil.
+
+Protocole de test avec de vraies fraudes : [`docs/protocole_tests.md`](docs/protocole_tests.md), §4 et §5.
+
+## Plateforme web
+
+### Pages et rôles
+
+| Page | Rôle | Accès |
+|---|---|---|
+| `/` | tableau de bord : pointages, présents et absents du jour, alertes anti-fraude | admin, lecteur |
+| `/scanner` | reconnaissance en direct (webcam du navigateur) et pointage | admin, lecteur |
+| `/people` | personnes connues : recherche ; renommage et retrait pour l'admin | admin, lecteur |
+| `/register` | enrôlement : 8 à 10 photos, poses guidées à la caméra et/ou import | admin |
+| `/login` | connexion | — |
+
+Deux rôles, chacun avec son mot de passe dans `web/.env` :
+
+| Rôle | Variable | Peut |
+|---|---|---|
+| **admin** | `FACEGUARD_ADMIN_PASSWORD` | tout : enrôler, renommer, retirer, consulter, scanner |
+| **lecteur** | `FACEGUARD_VIEWER_PASSWORD` (facultatif) | consulter et scanner : le poste de pointage |
+
+Sans mot de passe admin, un mot de passe temporaire est généré et affiché dans la console
+à chaque démarrage. Le rôle est vérifié par le serveur (403 sinon) ; l'interface masque en
+plus ce que le lecteur ne peut pas faire.
+
+```
+FACEGUARD_ADMIN_PASSWORD=un-mot-de-passe-long
+FACEGUARD_VIEWER_PASSWORD=un-autre-mot-de-passe    # facultatif : compte lecteur
+FACEGUARD_SECRET_KEY=une-longue-chaine-aleatoire   # garde les sessions valides après un redémarrage
+FACEGUARD_SECURE_COOKIES=1                         # uniquement derrière HTTPS
 ```
 
-Les modèles InsightFace `buffalo_l` (~280 Mo) sont téléchargés automatiquement au premier lancement.
+**Sécurité** : la session est un cookie signé (HttpOnly, SameSite=Strict, 12 h). Les
+requêtes qui modifient des données doivent venir du site lui-même (protection CSRF par
+l'en-tête `Origin`), le WebSocket vérifie la session et l'origine, et 5 mots de passe
+faux en 5 minutes bloquent temporairement l'adresse IP.
 
-## Utilisation
+### Pointages
+
+Une personne reconnue et validée n'est pointée qu'une fois par fenêtre de 30 minutes
+(`FACE_ATTENDANCE_WINDOW_MINUTES`), même après un redémarrage du serveur. Chaque fraude
+détectée crée une alerte, une seule par visage suivi. Les statistiques du tableau de bord
+portent sur toute la journée, dans le fuseau `FACE_TIMEZONE` (par défaut celui du serveur).
+
+### Enrôlement
+
+Il faut entre **8 et 10 photos** par personne, obtenues de deux façons combinables :
+
+- **caméra** : 8 poses guidées (face, gauche, droite, menton haut, menton bas, sourire,
+  tête penchée, plus proche), plus 2 facultatives. Chaque photo n'est prise que si le visage
+  est seul, assez grand, net, éclairé — et, pour les poses gauche et droite, vraiment tourné ;
+- **import** : photos choisies dans ses fichiers (JPEG, PNG ou WebP). Elles sont réduites
+  dans le navigateur puis vérifiées une par une ; une photo sans visage, floue, trop sombre
+  ou avec plusieurs visages de taille comparable est refusée avec la raison.
+
+Le serveur vérifie ensuite que les photos montrent toutes la même personne (au moins 6
+exploitables) et que ce visage n'est pas déjà enregistré sous un autre nom. Saisir le nom
+d'une personne existante complète son profil.
+
+### API
+
+Tout `/api/*` exige une session, sauf `/api/session`. Le code de l'interface décrit ce
+contrat dans [`frontend/src/api/types.ts`](frontend/src/api/types.ts).
+
+| Méthode | Route | Rôle | Effet |
+|---|---|---|---|
+| GET / POST / DELETE | `/api/session` | — | état (avec le rôle) / connexion `{password}` / déconnexion |
+| GET | `/api/config` | connecté | paramètres de l'enrôlement |
+| GET | `/api/people` | connecté | personnes connues et dernier passage |
+| GET | `/api/people/{id}/photo` | connecté | miniature du visage |
+| POST | `/api/people/{id}/rename` | admin | renomme `{name}` |
+| DELETE | `/api/people/{id}` | admin | retire la personne (photos archivées) |
+| POST | `/api/check-face` | admin | contrôle qualité d'une image |
+| POST | `/api/enrollments` | admin | enrôlement (8 à 10 photos) |
+| GET | `/api/logs` | connecté | pointages et statistiques du jour |
+| WS | `/ws/detect` | connecté | flux de reconnaissance du scanner |
+| GET | `/health` | public | état du serveur (détails si connecté) |
+
+### Développer l'interface
+
+Laisser uvicorn tourner, puis `cd frontend && npm run dev` et ouvrir
+http://localhost:5173 : rechargement instantané, l'API et le WebSocket sont relayés vers
+le port 8001.
+
+## Scripts en ligne de commande
 
 ```bash
+pip install -r requirements.txt     # dépendances des scripts (OpenCV avec fenêtres, matplotlib)
+
 # 1. Photographier une personne (qui a donné son accord) : 20 photos, une seule personne dans le champ
 python src/01_capture_dataset.py --name marie --count 20
 
-# 2. Construire la base de visages -> models/faceguard.sqlite3 (copie .bak avant remplacement)
+# 2. Construire la base de visages à partir de dataset/ -> models/faceguard.sqlite3 (copie .bak avant)
 python src/02_encode_faces.py
 
-# 3. Reconnaissance temps réel (q = quitter, s = capture, l = anti-spoofing on/off)
+# 3. Reconnaissance temps réel (q = quitter, s = capture, l = vivacité on/off)
 python src/03_recognize_webcam.py
-python src/03_recognize_webcam.py --det-size 320 --no-liveness   # PC lent / démo sans anti-spoofing
+python src/03_recognize_webcam.py --det-size 320 --no-liveness   # PC lent / démo sans vivacité
 
 # 4. Évaluation complète -> docs/evaluation_report.md
 python src/04_evaluate.py
 ```
 
-Tests par condition (face, tête tournée, éclairage, plusieurs personnes, inconnus) :
-suivre [`docs/protocole_tests.md`](docs/protocole_tests.md), puis relancer `04_evaluate.py`.
+Tests par condition (face, tête tournée, éclairage, plusieurs personnes, inconnus,
+fraudes) : suivre [`docs/protocole_tests.md`](docs/protocole_tests.md), puis relancer
+`04_evaluate.py` et `scripts/calibrer_vivacite.py`.
 
-### Plateforme web
+Autres scripts : `scripts/diagnostic_supabase.py` (vérifie la configuration Supabase) et
+`scripts/migrer_base_locale.py` (import manuel d'une ancienne base `.npz`).
 
-L'interface est une application **React + TypeScript** (dossier `frontend/`, compilée par
-Vite) servie par l'API FastAPI sur la même adresse. À compiler une fois (Node.js 20+), puis
-après chaque modification de `frontend/` :
-
-```bash
-cd frontend && npm ci && npm run build && cd ..
-cd web
-uvicorn app:app --host 127.0.0.1 --port 8001
-```
-
-Pour développer l'interface avec rechargement instantané : laisser uvicorn tourner, puis
-`cd frontend && npm run dev` et ouvrir http://localhost:5173 (l'API, `/health` et le
-WebSocket sont relayés vers le port 8001).
-
-| Page | Rôle |
-|---|---|
-| `/` | tableau de bord : pointages, présents du jour, tentatives suspectes |
-| `/scanner` | reconnaissance en direct (webcam du navigateur) |
-| `/register` | enrôlement d'une personne : 8 à 10 photos, caméra guidée et/ou import |
-| `/people` | personnes connues : recherche, renommage, retrait |
-| `/login` | connexion de l'opérateur, exigée par toutes les autres pages |
-
-**Connexion** : deux rôles, chacun avec son mot de passe dans `web/.env` (sans mot de passe
-admin, un mot de passe temporaire est généré et affiché dans la console à chaque démarrage) :
-
-| Rôle | Peut |
-|---|---|
-| **admin** (`FACEGUARD_ADMIN_PASSWORD`) | tout : enrôler, renommer, retirer, consulter, scanner |
-| **lecteur** (`FACEGUARD_VIEWER_PASSWORD`, facultatif) | tableau de bord, liste des personnes, scanner (poste de pointage) |
-
-Le rôle est vérifié par le serveur (403 sinon) ; l'interface masque en plus ce que le
-lecteur ne peut pas faire.
-
-```
-FACEGUARD_ADMIN_PASSWORD=un-mot-de-passe-long
-FACEGUARD_VIEWER_PASSWORD=un-autre-mot-de-passe        # facultatif : compte lecteur
-FACEGUARD_SECRET_KEY=une-longue-chaine-aleatoire   # garde les sessions valides après un redémarrage
-FACEGUARD_SECURE_COOKIES=1                         # uniquement derrière HTTPS
-```
-
-La session est un cookie signé (HttpOnly, SameSite=Strict, 12 h). Les requêtes qui modifient
-des données doivent venir du site lui-même (protection CSRF), le flux WebSocket vérifie la
-session et l'origine, et 5 mots de passe faux en 5 minutes bloquent temporairement l'adresse IP.
-
-**Pointages** : une personne reconnue n'est pointée qu'une fois par fenêtre de 30 minutes
-(`FACE_ATTENDANCE_WINDOW_MINUTES`). Chaque tentative de fraude (photo, écran) crée une alerte,
-une seule par visage suivi. Les statistiques du tableau de bord portent sur toute la journée,
-dans le fuseau `FACE_TIMEZONE` (par défaut celui du serveur).
-
-**Enrôlement** : il faut entre **8 et 10 photos** par personne, obtenues de deux façons
-combinables :
-
-- **caméra** : 8 poses guidées (face, gauche, droite, menton haut, menton bas, sourire,
-  tête penchée, plus proche), plus 2 facultatives. Chaque photo n'est prise que si le visage
-  est seul, assez grand, net et éclairé ;
-- **import** : photos choisies dans ses fichiers (JPEG, PNG ou WebP). Elles sont réduites
-  dans le navigateur puis vérifiées une par une ; une photo sans visage, floue, trop sombre
-  ou avec plusieurs visages de taille comparable est refusée avec la raison (une personne
-  loin en arrière-plan est tolérée).
-
-Chaque photo peut être retirée avant l'enregistrement. Le serveur vérifie ensuite que les
-photos montrent toutes la même personne (au moins 6 exploitables) et que ce visage n'est
-pas déjà enregistré sous un autre nom. Saisir le nom d'une personne existante complète son
-profil, après vérification que les photos lui ressemblent.
-
-**Stockage des données** :
+## Données et confidentialité
 
 | Donnée | Où | Pourquoi |
 |---|---|---|
-| Personnes (identifiant stable + nom) | base locale **et** Supabase | le nom peut changer sans perdre l'historique |
-| Embeddings de visage, miniatures | base locale uniquement (`models/faceguard.sqlite3`) | données biométriques (RGPD art. 9) : jamais envoyées dans le cloud |
-| Pointages et alertes | base locale, puis Supabase | une coupure réseau ne perd rien : les pointages en attente sont renvoyés automatiquement |
+| Personnes (identifiant + nom) | base locale **et** Supabase | le nom peut changer sans perdre l'historique |
+| Embeddings de visage, miniatures | base locale uniquement (`models/faceguard.sqlite3`) | données biométriques (RGPD art. 9) : **jamais envoyées dans le cloud** |
+| Photos d'enrôlement | `dataset/<nom>/` (archivées dans `dataset_archive/` au retrait) | ré-encodage complet possible |
+| Pointages et alertes | base locale, puis Supabase | une coupure réseau ne perd rien : les pointages en attente sont renvoyés toutes les 30 s |
 
-Au premier démarrage, l'ancienne base `models/encodings_arcface.npz` et le journal
-`docs/recognition_log.csv` sont importés automatiquement (ou à la main :
-`python scripts/migrer_base_locale.py`). Les fichiers d'origine ne sont pas modifiés.
+Ces données ne sont jamais versionnées (`.gitignore`) ni copiées dans l'image Docker. Le
+consentement de chaque personne est demandé à l'enrôlement, et l'administrateur peut la
+retirer à tout moment (page **Personnes**).
 
-Une personne peut être renommée (`POST /api/people/{id}/rename`) : ses embeddings, sa
-miniature et ses pointages passés la suivent, car tout est rattaché à son identifiant.
+**Ancienne base** : sur une base locale neuve, l'ancien fichier `models/encodings_arcface.npz`
+et le journal `docs/recognition_log.csv` sont importés automatiquement, une seule fois
+(une base vidée volontairement n'est pas réimportée). Les fichiers d'origine ne sont pas modifiés.
 
-Supabase est **optionnel** : sans `web/.env`, tout reste dans la base locale. Pour l'activer :
+### Supabase (optionnel)
+
+Sans Supabase, tout reste dans la base locale et le tableau de bord en affiche la raison.
+Pour l'activer :
 
 1. Dans Supabase, *SQL Editor*, exécuter [`docs/supabase_setup.sql`](docs/supabase_setup.sql) :
    crée les tables `persons` et `attendance_logs` et active la **Row Level Security**
    (relançable sans risque sur une base créée par une version précédente).
-2. Créer `web/.env` avec la clé **service_role** (secrète, jamais dans le navigateur ni sur GitHub) :
+2. Ajouter dans `web/.env` la clé **service_role** (secrète, jamais dans le navigateur ni sur GitHub) :
 
    ```
    SUPABASE_URL=https://votre-projet.supabase.co
@@ -203,12 +287,21 @@ Supabase est **optionnel** : sans `web/.env`, tout reste dans la base locale. Po
    ```
 3. Vérifier avec le même Python que le serveur : `python scripts/diagnostic_supabase.py`.
 
-Si Supabase n'est pas utilisé, le tableau de bord en affiche la raison.
+## Réglages
 
-Pour utiliser le scanner depuis un autre appareil que le serveur, le navigateur exige
-HTTPS pour accéder à la caméra (sauf sur `localhost`).
+Tous les paramètres sont dans [`core/config.py`](core/config.py) (avec la justification de
+chaque valeur) et peuvent être changés par variable d'environnement :
 
-### Docker
+| Domaine | Variables |
+|---|---|
+| Reconnaissance | `FACE_THRESHOLD` (0.45), `FACE_KNN_K` (3), `FACE_DET_SIZE` (640 ; 320 ≈ 1,7 fois plus rapide, mesuré), `FACE_USE_GPU=1` |
+| Suivi | `FACE_SMOOTHING` (15 images) |
+| Vivacité | `FACE_LIVENESS=0` (désactive), `FACE_LIVENESS_PARALLAX` (0.40), `FACE_LIVENESS_PARALLAX_WINDOW` (20), `FACE_LIVENESS_MODEL=0` (sans veto), `FACE_LIVENESS_SPOOF` (0.50), `FACE_LIVENESS_WINDOW` (7) |
+| Enrôlement | `FACE_ENROLL_PARALLAX` (0.50), `FACE_ENROLL_TURN` (0.30) |
+| Pointages | `FACE_ATTENDANCE_WINDOW_MINUTES` (30), `FACE_TIMEZONE` (ex. `Africa/Abidjan`) |
+| Chemins | `FACE_LOCAL_DB_PATH`, `FACE_DATASET_DIR`, `FACE_MODELS_DIR`, `FACE_DOCS_DIR`, `FACE_SPA_DIR` |
+
+## Docker
 
 ```bash
 docker build -t faceguard -f web/Dockerfile .
@@ -216,54 +309,53 @@ docker run -p 8001:8001 --env-file web/.env \
   -v "$PWD/models:/app/models" -v "$PWD/dataset:/app/dataset" -v "$PWD/docs:/app/docs" faceguard
 ```
 
-L'image ne contient **aucune donnée biométrique** : `models/` et `dataset/` sont montés en
-volume, jamais copiés. Le serveur y tourne sous un utilisateur sans privilèges.
+L'image compile l'interface (étape Node), embarque les modèles InsightFace et le modèle de
+vivacité, et tourne sous un utilisateur sans privilèges. Elle ne contient **aucune donnée
+biométrique** : `models/` et `dataset/` sont montés en volume.
 
-### Réglages
-
-Tous les paramètres sont dans `core/config.py` et peuvent être changés par variable
-d'environnement : `FACE_THRESHOLD`, `FACE_DET_SIZE`, `FACE_KNN_K`, `FACE_SMOOTHING`,
-`FACE_LIVENESS=0`, `FACE_USE_GPU=1`, `FACE_ATTENDANCE_WINDOW_MINUTES`, `FACE_TIMEZONE`,
-`FACE_LIVENESS_PARALLAX`, `FACE_LIVENESS_PARALLAX_WINDOW`, `FACE_LIVENESS_MODEL=0`
-(sans veto du modèle), `FACE_LIVENESS_SPOOF`, `FACE_LIVENESS_WINDOW`.
-
-### Tests et qualité
+## Tests et qualité
 
 ```bash
 pip install -r requirements-dev.txt   # sans insightface : les tests utilisent un faux détecteur
 ruff check .
-pytest
+pytest                                 # moteur, stockage, vivacité, pointages, API, rôles, services
 cd frontend && npm run typecheck && npm test   # TypeScript strict + Vitest
 ```
 
-La CI GitHub (`.github/workflows/ci.yml`) lance tout cela, plus la compilation de
-l'interface, à chaque push et pull request.
+La CI GitHub ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) lance tout cela, plus
+la compilation de l'interface, à chaque push et pull request.
 
 ## Organisation du code
 
 ```
 core/                   cœur IA partagé par les scripts et le web
-  config.py             chemins et paramètres
+  config.py             chemins et paramètres (justifiés)
   engine.py             InsightFace + FAISS : détection, embedding, identification par personne
+  tracking.py           suivi des visages, vote temporel, vivacité (relief + veto du modèle)
   store.py              base locale SQLite : personnes, embeddings, miniatures, pointages
   attendance.py         règles de pointage (fenêtre, alertes, statistiques du jour)
-  migration.py          import de l'ancienne base .npz et du journal CSV
-  tracking.py           suivi des visages, vote temporel, vivacité (modèle ou géométrique)
+  migration.py          import unique de l'ancienne base .npz et du journal CSV
   drawing.py            affichage OpenCV (nom au-dessus du visage)
-src/                    01 capture · 02 encodage · 03 webcam · 04 évaluation
+src/                    scripts : 01 capture · 02 encodage · 03 webcam · 04 évaluation
+scripts/                calibration de la vivacité, diagnostic Supabase, migration manuelle
 web/                    API FastAPI ; sert web/spa/ (interface compilée)
   app.py                assemblage : démarrage, middlewares, routeurs, erreurs métier -> HTTP
   auth.py               session, rôles admin / lecteur, CSRF, limitation des essais
   routers/              routes par domaine : session, people, enrollment, attendance, system
   services/             règles métier sans FastAPI : enrôlement, personnes, tableau de bord
-  engine/stream.py      WebSocket du scanner ; database/crud.py : synchronisation Supabase
-frontend/               interface React + TypeScript (Vite) : src/pages, src/components,
-                        src/hooks (caméra, session), src/api (client typé de l'API)
-tests/                  tests pytest (moteur, suivi, pointages, API et sécurité)
-dataset/<personne>/     photos de référence (non versionnées : données personnelles)
+  engine/stream.py      WebSocket du scanner
+  database/             synchronisation Supabase (avec file d'attente locale)
+frontend/               interface React + TypeScript (Vite)
+  src/pages/            tableau de bord, scanner, enrôlement, personnes, connexion
+  src/components/       mise en page, avatar, icônes, notifications
+  src/hooks/            caméra, session et rôle, état du serveur
+  src/lib/              dessin des visages, règle « tournez la tête », formatage
+  src/api/              client typé de l'API et description de son contrat
+tests/                  tests pytest
+docs/                   rapport, évaluation, protocole de tests, schéma Supabase
+dataset/<personne>/     photos d'enrôlement (non versionnées : données personnelles)
 dataset_test_externe/   photos prises un autre jour, pour l'évaluation
 models/                 base locale faceguard.sqlite3 (non versionnée : données biométriques)
-docs/                   rapport d'évaluation, graphiques, journal des pointages
 ```
 
 ## Qualité du dataset : ce que l'analyse a montré
@@ -279,18 +371,22 @@ docs/                   rapport d'évaluation, graphiques, journal des pointages
 
 ## Limites
 
-- Anti-fraude : le relief est mesuré sur des photos déformées par calcul ; il reste à le
-  confirmer avec de vraies photos et écrans filmés par la webcam du poste
-  (`docs/protocole_tests.md`, §5). Une **vidéo** de la personne qui tourne la tête, un
-  masque 3D ou une impression pliée ont du relief et ne sont pas couverts par ce critère
-  (le veto du modèle peut en attraper une partie).
-- Petit dataset (5 personnes, une ou deux séances) : les chiffres sont encourageants mais
+- **Anti-fraude** : le relief a été calibré sur des photos déformées par calcul et vérifié
+  à la webcam avec une photo sur téléphone ; un taux sur un grand jeu de vraies fraudes
+  reste à mesurer (`docs/protocole_tests.md`, §5). Une **vidéo** de la personne qui tourne
+  la tête, un masque 3D ou une impression pliée ont du relief et ne sont pas couverts par
+  ce critère (le veto du modèle peut en attraper une partie). À l'enrôlement, l'épreuve ne
+  s'applique pas aux photos importées : l'administrateur est supposé de confiance.
+- **Petit dataset** (5 personnes, une ou deux séances) : les chiffres sont encourageants mais
   pas statistiquement solides. Il faudrait plus de personnes et d'autres conditions
   (éclairage, lunettes, masque, âge).
 - Visages très tournés, flous ou trop petits (< ~40 px) : non détectés ou mal reconnus.
-- Sur CPU, l'analyse de chaque image prend plusieurs centaines de ms selon la machine
-  (voir le rapport) : utiliser `--det-size 320` ou `--process-every-n 2` si besoin.
-- Biais possibles des modèles pré-entraînés selon les populations peu représentées dans
-  leurs données d'entraînement.
-- Données biométriques : consentement obligatoire, photos et embeddings à ne pas publier
-  (exclus par `.gitignore`), droit de retrait via la page `/people`.
+- **Performances** : sur CPU, l'analyse d'une image prend 100 à 250 ms selon la machine et
+  `FACE_DET_SIZE` (3 à 5 images par seconde sur le scanner).
+- **Biais** possibles des modèles pré-entraînés selon les populations peu représentées
+  dans leurs données d'entraînement.
+- **Licence des modèles** : les modèles InsightFace (`buffalo_l`, `liveness.onnx`) sont
+  distribués pour un usage **non commercial** (recherche, enseignement). Un déploiement
+  commercial exigerait une licence InsightFace ou d'autres modèles.
+- **Données biométriques** : consentement obligatoire, photos et embeddings à ne pas publier,
+  droit de retrait via la page **Personnes**.

@@ -61,6 +61,8 @@ export interface EnrollConfig {
   max_photos: number;
   /** décalage minimal du nez (repère yeux/bouche) exigé pour les poses Gauche / Droite */
   enroll_turn: number;
+  /** au-delà : visage déjà enregistré sous un autre nom (même seuil que le serveur) */
+  duplicate_sim: number;
 }
 
 export type Box = [number, number, number, number];

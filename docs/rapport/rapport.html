@@ -1,0 +1,597 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>FaceGuard — Rapport de projet</title>
+<!--
+  Source du rapport docs/FaceGuard_rapport_projet.pdf.
+  PDF : python scripts/generer_rapport.py (impression par Chromium headless, A4).
+  Polices : Inter et JetBrains Mono (installées sur la machine, sinon repli système).
+-->
+<style>
+  :root {
+    --ink: #0f172a; --text: #1f2937; --muted: #6b7280; --faint: #9ca3af;
+    --line: #e5e7eb; --card: #f6f8fa;
+    --accent: #0d9488; --accent-bright: #2DD4BF; --accent-soft: #ecfdf8;
+    --warn: #b45309; --warn-soft: #fff7ed; --danger: #b91c1c;
+    --dark: #0A0E13;
+  }
+  @page { size: A4; margin: 18mm 17mm 16mm 17mm;
+    @bottom-left { content: "FaceGuard · rapport de projet"; font: 8pt Inter, sans-serif; color: #6b7280; }
+    @bottom-center { content: "github.com/donsfak/FaceGuard"; font: 8pt Inter, sans-serif; color: #6b7280; }
+    @bottom-right { content: counter(page); font: 8pt Inter, sans-serif; color: #6b7280; }
+  }
+  @page cover { margin: 0; @bottom-left { content: none; } @bottom-center { content: none; } @bottom-right { content: none; } }
+  * { box-sizing: border-box; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { margin: 0; font-family: Inter, "Segoe UI", system-ui, sans-serif; font-size: 9.6pt; line-height: 1.55; color: var(--text); }
+  code, .mono { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 0.86em; }
+  code { background: #f1f5f9; border-radius: 3px; padding: 0 3px; }
+  h1, h2, h3 { color: var(--ink); line-height: 1.2; margin: 0; }
+  h1 { font-size: 19pt; font-weight: 700; margin: 2px 0 8px; letter-spacing: -0.2px; }
+  h2 { font-size: 11.5pt; font-weight: 700; margin: 16px 0 6px; }
+  h3 { font-size: 10pt; font-weight: 700; margin: 0 0 4px; }
+  p { margin: 0 0 7px; }
+  strong { color: var(--ink); }
+  ul { margin: 4px 0 8px; padding-left: 16px; }
+  li { margin: 2px 0; }
+  .eyebrow { font-family: "JetBrains Mono", monospace; font-size: 7.5pt; letter-spacing: 1.6px; color: var(--accent); text-transform: uppercase; }
+  .lead { font-size: 10.3pt; color: var(--ink); }
+  .step { break-before: page; }
+  .step.inline { break-before: auto; margin-top: 26px; }
+  .avoid { break-inside: avoid; }
+  .muted { color: var(--muted); }
+  .caption { font-size: 8pt; color: var(--muted); margin: 4px 0 10px; }
+
+  /* Couverture */
+  .cover { page: cover; height: 297mm; background: var(--dark); color: #e6edf3; padding: 30mm 20mm 18mm; position: relative; overflow: hidden; display: flex; flex-direction: column; }
+  .cover .eyebrow { color: var(--accent-bright); }
+  .cover h1 { color: #fff; font-size: 44pt; margin: 18mm 0 6mm; letter-spacing: -1px; }
+  .cover .subtitle { font-size: 15pt; color: #c9d4df; line-height: 1.35; max-width: 120mm; }
+  .cover .update { display: inline-block; margin-top: 8mm; padding: 4px 10px; border: 1px solid rgba(45,212,191,.5); border-radius: 999px; color: var(--accent-bright); font-size: 9pt; }
+  .cover .ring { position: absolute; right: -60mm; top: 40mm; width: 190mm; height: 190mm; border-radius: 50%; border: 1.5px solid rgba(45,212,191,.35); }
+  .cover .ring.two { right: -40mm; top: 60mm; width: 150mm; height: 150mm; border-color: rgba(45,212,191,.18); }
+  .cover .stats { margin-top: auto; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8mm; border-top: 1px solid rgba(255,255,255,.18); padding-top: 6mm; }
+  .cover .stat b { display: block; font-family: "JetBrains Mono", monospace; font-size: 17pt; color: var(--accent-bright); font-weight: 500; }
+  .cover .stat span { font-size: 7.6pt; color: #aab6c3; line-height: 1.35; display: block; margin-top: 2px; }
+  .cover .foot { margin-top: 14mm; font-size: 8.5pt; color: #aab6c3; line-height: 1.7; }
+  .cover .foot strong { color: #fff; }
+  .cover .foot a { color: var(--accent-bright); text-decoration: none; }
+
+  /* Cartes de chiffres */
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0 14px; }
+  .kpis.three { grid-template-columns: repeat(3, 1fr); }
+  .kpi { background: var(--card); border-radius: 6px; padding: 9px 11px; }
+  .kpi b { display: block; font-family: "JetBrains Mono", monospace; font-size: 14pt; color: var(--accent); font-weight: 500; }
+  .kpi.warn b { color: var(--warn); }
+  .kpi span { font-size: 7.8pt; color: var(--muted); line-height: 1.35; display: block; margin-top: 2px; }
+
+  /* Sommaire */
+  .toc { list-style: none; padding: 0; margin: 6px 0 0; }
+  .toc li { display: grid; grid-template-columns: 9mm 1fr auto; padding: 5px 0; border-bottom: 1px solid var(--line); margin: 0; }
+  .toc .n { font-family: "JetBrains Mono", monospace; color: var(--accent); font-size: 8.5pt; }
+  .toc .d { color: var(--faint); font-size: 8pt; }
+  .toc li.new .t::after { content: "nouveau"; margin-left: 6px; font-size: 6.8pt; color: var(--accent); border: 1px solid var(--accent); border-radius: 999px; padding: 0 5px; vertical-align: 1px; }
+
+  /* Encadrés */
+  .callout { background: var(--accent-soft); border-left: 3px solid var(--accent-bright); border-radius: 0 6px 6px 0; padding: 9px 12px; margin: 10px 0 12px; break-inside: avoid; }
+  .callout.warn { background: var(--warn-soft); border-left-color: #f59e0b; }
+  .callout h3 { margin-bottom: 3px; }
+  .callout p:last-child { margin-bottom: 0; }
+
+  /* Grilles de cartes */
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin: 8px 0 12px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; margin: 8px 0 12px; }
+  .card { border: 1px solid var(--line); border-radius: 6px; padding: 9px 11px; break-inside: avoid; }
+  .card p { font-size: 8.8pt; margin: 0; }
+
+  /* Tableaux */
+  table { width: 100%; border-collapse: collapse; margin: 6px 0 12px; font-size: 8.6pt; break-inside: auto; }
+  th { text-align: left; font-size: 7.8pt; color: var(--ink); font-weight: 700; border-bottom: 1.5px solid var(--ink); padding: 5px 6px; }
+  td { border-bottom: 1px solid var(--line); padding: 5px 6px; vertical-align: top; }
+  tr { break-inside: avoid; }
+  td.num, th.num { text-align: right; font-family: "JetBrains Mono", monospace; white-space: nowrap; }
+  .tag { display: inline-block; font-size: 7pt; border-radius: 999px; padding: 0 6px; border: 1px solid var(--line); color: var(--muted); }
+  .tag.ok { border-color: var(--accent); color: var(--accent); }
+
+  /* Listes numérotées */
+  .numbered { list-style: none; padding: 0; counter-reset: n; }
+  .numbered > li { counter-increment: n; position: relative; padding-left: 26px; margin: 6px 0; }
+  .numbered > li::before { content: counter(n); position: absolute; left: 0; top: 0; width: 17px; height: 17px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 7.5pt; font-weight: 700; display: grid; place-items: center; }
+
+  /* Schémas */
+  .pipeline { display: flex; align-items: stretch; gap: 4px; margin: 10px 0 2px; }
+  .pipeline div { flex: 1; border: 1px solid var(--line); border-radius: 5px; padding: 6px 4px; text-align: center; font-size: 7.6pt; background: #fff; }
+  .pipeline div b { display: block; font-size: 8.2pt; color: var(--ink); }
+  .pipeline div.hl { border-color: var(--accent-bright); background: var(--accent-soft); }
+  .pipeline i { align-self: center; color: var(--faint); font-style: normal; font-size: 9pt; }
+  pre.tree { background: var(--card); border-radius: 6px; padding: 9px 12px; font-family: "JetBrains Mono", monospace; font-size: 7.6pt; line-height: 1.55; margin: 6px 0 10px; white-space: pre; }
+  pre.code { background: #0f172a; color: #e2e8f0; border-radius: 6px; padding: 9px 12px; font-family: "JetBrains Mono", monospace; font-size: 7.6pt; line-height: 1.6; margin: 6px 0 10px; white-space: pre-wrap; }
+  pre.code .c { color: #94a3b8; }
+  figure { margin: 8px 0 4px; break-inside: avoid; }
+  figure img { width: 100%; border-radius: 5px; border: 1px solid var(--line); display: block; }
+  figure.half img { width: 100%; }
+  figure.shot img { width: 70%; margin: 0 auto; }
+  .compact pre.code { font-size: 7.2pt; line-height: 1.5; padding: 7px 11px; }
+  .compact table { font-size: 8pt; margin-bottom: 8px; }
+  .compact td, .compact th { padding: 3.5px 6px; }
+  .compact h2 { margin-top: 11px; }
+  .figs2 { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+</style>
+</head>
+<body>
+
+<!-- ============================================================ COUVERTURE -->
+<section class="cover">
+  <div class="ring"></div><div class="ring two"></div>
+  <div class="eyebrow">Projet Data &amp; IA · Computer Vision</div>
+  <h1>FaceGuard</h1>
+  <div class="subtitle">Système intelligent de détection et de reconnaissance faciale en temps réel</div>
+  <div><span class="update">Version refondue · décembre 2026</span></div>
+  <div class="stats">
+    <div class="stat"><b>12/12</b><span>personnes connues reconnues sur des photos d'un autre jour</span></div>
+    <div class="stat"><b>0</b><span>faux positif sur 109 présentations d'inconnus</span></div>
+    <div class="stat"><b>0 %</b><span>de photos bougées validées par l'épreuve de relief (simulation)</span></div>
+    <div class="stat"><b>109</b><span>tests automatisés (Python et interface), lancés à chaque modification</span></div>
+  </div>
+  <div class="foot">
+    <strong>Rapport de projet personnel</strong> · Orange Digital Center · septembre 2026, mis à jour en décembre 2026<br>
+    Code source : <a>github.com/donsfak/FaceGuard</a><br>
+    Python · InsightFace (SCRFD + ArcFace) · FAISS · FastAPI · React + TypeScript · SQLite / Supabase
+  </div>
+</section>
+
+<!-- ============================================================ RÉSUMÉ -->
+<section class="step">
+  <div class="eyebrow">Résumé</div>
+  <h1>Le projet en une page</h1>
+  <p class="lead">FaceGuard capte le flux d'une webcam, détecte tous les visages présents, reconnaît les personnes enregistrées et affiche un cadre et leur nom au-dessus de chaque visage, ou « Inconnu ». Il gère plusieurs personnes à la fois, vérifie qu'il s'agit d'un vrai visage et non d'une photo, et enregistre automatiquement les pointages de présence.</p>
+  <p>Le projet a été mené en deux temps. De juillet à septembre : cadrage, première version avec dlib, migration vers InsightFace et FAISS, analyse du dataset, plateforme web, première refonte et évaluation. L'étape la plus instructive a été l'analyse du dataset : <strong>11 embeddings sur 99 appartenaient à la mauvaise personne</strong>, à cause de visages en arrière-plan ; les corriger a supprimé tous les faux positifs mesurés.</p>
+  <p>En décembre, une <strong>revue complète du code</strong> a conduit à une refonte : authentification et rôles, base de données locale qui garde les données biométriques sur la machine, interface réécrite en React et TypeScript, architecture en couches, 109 tests automatisés. Surtout, un test réel a montré que <strong>l'anti-fraude laissait passer une photo sur un téléphone tenu en main</strong> ; il a été remplacé par une épreuve de relief (« tournez la tête ») fondée sur une propriété géométrique et calibrée par des mesures.</p>
+  <div class="kpis">
+    <div class="kpi"><b>97/97</b><span>photos reconnues en leave-one-out</span></div>
+    <div class="kpi"><b>109/109</b><span>inconnus correctement rejetés</span></div>
+    <div class="kpi"><b>0 %</b><span>de faux positifs au seuil 0,45 (FAR)</span></div>
+    <div class="kpi"><b>1,34 %</b><span>de faux négatifs au seuil 0,45 (FRR)</span></div>
+  </div>
+  <h2>Sommaire</h2>
+  <ol class="toc">
+    <li><span class="n">01</span><span class="t">Cadrage du projet</span><span class="d">objectif, contraintes</span></li>
+    <li><span class="n">02</span><span class="t">Première version avec dlib</span><span class="d">benchmark HOG / CNN</span></li>
+    <li><span class="n">03</span><span class="t">Pipeline InsightFace + FAISS</span><span class="d">concepts d'IA</span></li>
+    <li><span class="n">04</span><span class="t">Dataset et qualité des données</span><span class="d">découverte principale</span></li>
+    <li><span class="n">05</span><span class="t">Plateforme web</span><span class="d">scanner, enrôlement, tableau de bord</span></li>
+    <li><span class="n">06</span><span class="t">Première refonte</span><span class="d">bugs corrigés en septembre</span></li>
+    <li class="new"><span class="n">07</span><span class="t">Refonte de décembre</span><span class="d">sécurité, données, architecture, interface</span></li>
+    <li class="new"><span class="n">08</span><span class="t">Anti-fraude par relief</span><span class="d">du contrôle géométrique à l'épreuve active</span></li>
+    <li><span class="n">09</span><span class="t">Évaluation</span><span class="d">protocole et résultats</span></li>
+    <li><span class="n">10</span><span class="t">Limites et perspectives</span><span class="d">et ce que ce projet m'a appris</span></li>
+    <li><span class="n">A</span><span class="t">Installation et utilisation</span><span class="d">annexe</span></li>
+  </ol>
+</section>
+
+<!-- ============================================================ 01 -->
+<section class="step">
+  <div class="eyebrow">Étape 01</div>
+  <h1>Cadrage du projet</h1>
+  <p class="lead">Comment concevoir un système capable de détecter plusieurs visages en temps réel, d'identifier les personnes connues et d'afficher automatiquement leur nom sur le flux vidéo ?</p>
+  <h2>Fonctionnalités attendues</h2>
+  <div class="grid2" style="margin-top:2px">
+    <ul style="margin:0">
+      <li>Récupérer le flux vidéo d'une webcam</li><li>Détecter les visages dans chaque image</li>
+      <li>Reconnaître les personnes enregistrées</li><li>Afficher un cadre autour de chaque visage</li>
+    </ul>
+    <ul style="margin:0">
+      <li>Afficher le nom au-dessus du visage reconnu</li><li>Afficher « Inconnu » sinon</li>
+      <li>Gérer plusieurs personnes simultanément</li><li>Fonctionner en temps réel</li>
+    </ul>
+  </div>
+  <h2>Les trois difficultés du problème</h2>
+  <div class="grid3">
+    <div class="card"><h3>Temps réel</h3><p>Chaque image doit être analysée assez vite pour que l'affichage reste fluide, sans carte graphique.</p></div>
+    <div class="card"><h3>Plusieurs visages</h3><p>Chaque visage est détecté, suivi et identifié indépendamment des autres.</p></div>
+    <div class="card"><h3>Les inconnus</h3><p>Le système doit savoir dire « je ne connais pas » au lieu de choisir la personne la moins différente.</p></div>
+  </div>
+  <h2>Contraintes que je me suis fixées</h2>
+  <ul>
+    <li><strong>Mesurer avant de décider</strong> : chaque choix technique (détecteur, seuil, anti-fraude) est justifié par un benchmark ou une évaluation chiffrée.</li>
+    <li><strong>Consentement</strong> : uniquement des personnes ayant donné leur accord ; photos et embeddings exclus du dépôt Git.</li>
+    <li><strong>Garder un dépôt lisible</strong> : les anciennes versions (dlib, Flask) ont été retirées du dépôt ; l'historique git les conserve.</li>
+  </ul>
+  <p>Au-delà du minimum demandé, j'ai visé les extensions proposées : score de similarité, système de présence avec heure d'arrivée, ajout d'une personne depuis l'interface, base de données, tableau de bord et anti-fraude.</p>
+
+  <div class="step inline">
+    <div class="eyebrow">Étape 02</div>
+    <h1>Première version avec dlib</h1>
+    <p>La première version reposait sur la bibliothèque <code>face_recognition</code> (dlib) : un détecteur de visages, puis un réseau qui produit un embedding de <strong>128 dimensions</strong> comparé par <strong>distance euclidienne</strong> avec un seuil de 0,6.</p>
+  </div>
+</section>
+
+<section>
+  <h2>Benchmark des détecteurs</h2>
+  <p>dlib propose deux détecteurs. Je les ai comparés sur le dataset (script <code>benchmark_detectors.py</code>, archivé) :</p>
+  <table>
+    <tr><th>Détecteur</th><th>Principe</th><th class="num">Visages détectés</th><th>Vitesse</th></tr>
+    <tr><td>HOG</td><td>Histogrammes de gradients orientés (méthode classique)</td><td class="num">~70 %</td><td>Rapide</td></tr>
+    <tr><td>CNN</td><td>Réseau de neurones convolutif</td><td class="num">~97 %</td><td>Très lent sur CPU</td></tr>
+  </table>
+  <p>J'ai d'abord mis en place une <strong>cascade</strong> : HOG en priorité, CNN en secours quand HOG ne trouve rien. C'était un compromis acceptable, mais il restait deux problèmes :</p>
+  <ul>
+    <li>le détecteur rapide ratait près d'un visage sur trois ;</li>
+    <li>pendant les tests, <strong>un inconnu a été reconnu comme une personne enregistrée</strong> avec une distance faible. J'ai alors ajouté un vote k-NN, et découvert le phénomène biométrique « loup/agneau » (certains visages ressemblent à beaucoup d'autres).</li>
+  </ul>
+  <div class="callout"><h3>Décision : migrer vers InsightFace</h3>
+    <p>InsightFace fournit un détecteur plus robuste (SCRFD) et des embeddings plus discriminants (512 dimensions, entraînés avec la perte ArcFace). La comparaison passe de la distance euclidienne à la similarité cosinus.</p></div>
+  <p class="muted">Rétrospectivement, le faux positif observé à cette étape s'expliquait en partie par la qualité du dataset (étape 04), et pas seulement par le modèle.</p>
+
+  <div class="step inline">
+    <div class="eyebrow">Étape 03</div>
+    <h1>Pipeline InsightFace + FAISS</h1>
+    <p>Chaque image de la webcam traverse la même chaîne de traitement :</p>
+    <div class="pipeline">
+      <div><b>Webcam</b>image</div><i>›</i>
+      <div><b>SCRFD</b>cadres + 5 points</div><i>›</i>
+      <div><b>ArcFace</b>vecteur 512-D</div><i>›</i>
+      <div><b>FAISS</b>3 plus proches</div><i>›</i>
+      <div class="hl"><b>Vote + seuil</b>nom ou Inconnu</div><i>›</i>
+      <div><b>Suivi</b>vote sur 15 images</div><i>›</i>
+      <div class="hl"><b>Vivacité</b>relief + veto</div><i>›</i>
+      <div><b>Affichage</b>cadre, nom, pointage</div>
+    </div>
+    <p class="caption" style="text-align:center">« où ? » : détection · « qui ? » : reconnaissance · « vrai visage ? » : vivacité (étape 08)</p>
+  </div>
+</section>
+
+<section style="break-before:page">
+  <h2 style="margin-top:0">Les concepts d'IA derrière chaque étape</h2>
+  <div class="grid2">
+    <div class="card"><h3>Détection vs reconnaissance</h3><p>La détection (SCRFD) répond à « où sont les visages ? » et fournit 5 points clés (yeux, nez, coins de la bouche) qui servent à aligner le visage. La reconnaissance répond à « qui est-ce ? ».</p></div>
+    <div class="card"><h3>Embedding facial</h3><p>ArcFace, un réseau de neurones pré-entraîné sur des millions de visages, transforme le visage aligné (112 × 112 px) en un vecteur de 512 nombres de longueur 1 : une empreinte du visage.</p></div>
+    <div class="card"><h3>Similarité cosinus</h3><p>Deux embeddings sont comparés par leur produit scalaire, le cosinus de leur angle. Sur mes données : 0,72 en moyenne pour la même personne, 0,06 pour deux personnes différentes.</p></div>
+    <div class="card"><h3>FAISS</h3><p>Index de recherche qui trouve les embeddings les plus proches en 0,02 ms. Surdimensionné pour 100 vecteurs, il permettrait de passer à des centaines de milliers de visages.</p></div>
+    <div class="card"><h3>Seuil + vote k-NN</h3><p>Une identité n'est acceptée que si la similarité dépasse 0,45 et si la majorité des 3 plus proches voisins est d'accord. Une seule mauvaise photo ne peut pas imposer son identité.</p></div>
+    <div class="card"><h3>Suivi et vivacité</h3><p>Chaque visage est suivi d'une image à l'autre ; le nom affiché est le vote des 15 dernières prédictions. La vivacité exige que la tête tourne (relief, étape 08) avant tout pointage.</p></div>
+  </div>
+  <div class="callout"><h3>Apprentissage par transfert : aucun entraînement</h3>
+    <p>Le modèle ArcFace est utilisé tel quel. « Apprendre » une nouvelle personne consiste simplement à calculer et stocker les embeddings de ses photos — depuis décembre dans une base SQLite locale (<code>models/faceguard.sqlite3</code>), où chaque personne a un identifiant stable.</p></div>
+
+  <div class="step inline">
+    <div class="eyebrow">Étape 04</div>
+    <h1>Dataset et qualité des données</h1>
+    <div class="grid2" style="grid-template-columns: 1.25fr 1fr">
+      <div>
+        <h3>Composition</h3>
+        <table>
+          <tr><th>Jeu</th><th class="num">Photos</th><th>Rôle</th></tr>
+          <tr><td><code>dataset/</code></td><td class="num">100</td><td>5 personnes × 20 photos, base de référence</td></tr>
+          <tr><td><code>dataset_test_externe/</code></td><td class="num">12</td><td>photos prises un autre jour</td></tr>
+          <tr><td><code>conditions/</code></td><td class="num">—</td><td>tests par condition (protocole)</td></tr>
+        </table>
+      </div>
+      <div>
+        <h3>Structure</h3>
+        <pre class="tree">dataset/
+├── delphine/
+│   ├── delphine_000.jpg
+│   └── …
+├── kadi/
+└── …</pre>
+        <p class="caption">Variations d'expression, d'orientation et d'éclairage. Chaque personne a donné son accord.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section style="break-before:page">
+  <h2 style="margin-top:0">La découverte principale du projet</h2>
+  <p>En analysant le dataset visage par visage, j'ai constaté que <strong>66 photos sur 100 contenaient plusieurs visages</strong> : des personnes passaient en arrière-plan pendant la capture. Sur certaines photos, la personne photographiée était même de dos ou cachée.</p>
+  <p>L'encodage gardait « le plus grand visage » de chaque photo. Conséquence mesurée sur la base de l'époque :</p>
+  <div class="kpis three">
+    <div class="kpi warn"><b>11 / 99</b><span>embeddings appartenaient à la mauvaise personne (6 pour eslie, 4 pour kadi, 1 pour oyetola)</span></div>
+    <div class="kpi warn"><b>20 / 20</b><span>fois, oyetola retirée de la base était reconnue comme « kadi »</span></div>
+    <div class="kpi warn"><b>2</b><span>identités en double : « falibeta » et « Falibeta » (similarité 0,75)</span></div>
+  </div>
+  <p>L'un des vecteurs « kadi » était en réalité le visage d'oyetola. <strong>Le modèle n'était pas en cause : le problème venait des données.</strong></p>
+  <h2>Corrections apportées</h2>
+  <ol class="numbered">
+    <li><strong>Encodage cohérent</strong> : dans chaque photo, on garde le visage le plus proche du « profil » de la personne (médoïde de ses photos), puis on écarte les visages trop différents de la majorité. Résultat : 97 embeddings propres, 3 photos écartées (2 où kadi n'est pas visible, 1 sans visage détecté).</li>
+    <li><strong>Capture stricte</strong> : une photo n'est prise automatiquement que si le détecteur voit exactement un visage, net et assez grand.</li>
+    <li><strong>Enrôlement contrôlé</strong> : 8 à 10 photos, prises avec la caméra (poses guidées) et/ou importées, vérification que toutes montrent la même personne, refus d'un visage déjà enregistré sous un autre nom — et, depuis décembre, épreuve de relief sur les poses « Gauche » et « Droite ».</li>
+    <li><strong>Doublons de noms impossibles</strong> (décembre) : les noms sont comparés sans tenir compte de la casse, accents compris (« Élodie » = « élodie »).</li>
+  </ol>
+  <div class="callout"><h3>Résultat</h3>
+    <p>Avec la base nettoyée : <strong>0 faux positif sur 109</strong> présentations de personnes absentes de la base, contre 20 sur 20 pour oyetola avec l'ancienne base.</p></div>
+</section>
+
+<!-- ============================================================ 05 -->
+<section class="step">
+  <div class="eyebrow">Étape 05</div>
+  <h1>Plateforme web</h1>
+  <p>Au-delà du script de démonstration OpenCV, j'ai construit une application web de contrôle d'accès et de présence. Le navigateur capture la webcam et envoie les images au serveur (FastAPI) par <strong>WebSocket</strong> ; le serveur répond avec les visages identifiés, que la page dessine par-dessus la vidéo. Depuis décembre, l'interface est une application <strong>React + TypeScript</strong> servie par le même serveur (étape 07).</p>
+  <figure class="shot"><img src="../screenshots/tableau_de_bord.png" alt="Tableau de bord"></figure>
+  <p class="caption">Tableau de bord en direct (données de démonstration). Les photos des personnes sont masquées dans ce rapport.</p>
+  <div class="grid2">
+    <div class="card"><h3>Scanner en direct</h3><p>Nom et score au-dessus de chaque visage, liste des personnes devant la caméra avec la progression de l'épreuve de vivacité et la consigne animée « Tournez la tête », bannière « Bonjour … » à chaque pointage, mode miroir et plein écran.</p></div>
+    <div class="card"><h3>Enrôlement guidé</h3><p>Contrôle qualité en direct (un seul visage, net, éclairé, assez proche), 8 poses guidées ou import de ses photos (8 à 10 au total, chacune vérifiée), consentement obligatoire, relecture avant l'enregistrement. Mise à jour de la base sans redémarrage.</p></div>
+    <div class="card"><h3>Tableau de bord</h3><p>Rafraîchi toutes les 5 s : présents et absents du jour avec heure d'arrivée, journal filtrable, alertes anti-fraude du jour.</p></div>
+    <div class="card"><h3>Personnes</h3><p>Liste avec miniature et dernier passage ; renommage (l'historique suit la personne) et retrait avec archivage des photos, réservés à l'administrateur.</p></div>
+  </div>
+  <h2>Stockage des pointages</h2>
+  <p>Chaque pointage est d'abord écrit dans la base locale, puis envoyé à <strong>Supabase</strong> (PostgreSQL) s'il est configuré ; ce qui n'a pas pu partir est renvoyé automatiquement. Un pointage n'est enregistré que lorsque l'identité est stable et la vivacité validée, une fois par personne et par fenêtre de 30 minutes.</p>
+  <div class="callout"><h3>Sécurité de la base de données</h3>
+    <p>Supabase signalait « RLS Disabled » : avec la clé publique, n'importe qui pouvait lire ou effacer les pointages. Correction : Row Level Security activée (<code>docs/supabase_setup.sql</code>) et clé secrète <code>service_role</code> utilisée uniquement par le serveur. Le script <code>scripts/diagnostic_supabase.py</code> explique toute panne de connexion.</p></div>
+</section>
+
+<!-- ============================================================ 06 -->
+<section class="step">
+  <div class="eyebrow">Étape 06</div>
+  <h1>Première refonte (septembre)</h1>
+  <p>Après plusieurs itérations, le projet contenait du code dupliqué (4 variantes du script webcam, deux moteurs de reconnaissance, une version Flask abandonnée) et plusieurs bugs. Une première revue a conduit à regrouper le moteur dans <code>core/</code>, partagé par les scripts et la plateforme web, et aux corrections suivantes :</p>
+  <table>
+    <tr><th>Problème</th><th>Conséquence</th><th>Correction</th></tr>
+    <tr><td>Pointage pendant « Analyse… »</td><td>Présences enregistrées avant la vérification anti-fraude</td><td>Pointage seulement si identité stable et vivacité validée</td></tr>
+    <tr><td>Suivi des visages partagé</td><td>Deux navigateurs ouverts mélangeaient leurs visages</td><td>Un suivi par connexion</td></tr>
+    <tr><td>Inférence dans la boucle asynchrone</td><td>Le serveur se figeait pendant chaque analyse</td><td>Traitement dans un thread</td></tr>
+    <tr><td><code>requirements.txt</code> et Dockerfile</td><td>Installation et conteneur impossibles</td><td>Dépendances complètes et testées</td></tr>
+    <tr><td>Nom affiché sous le visage</td><td>Non conforme au sujet</td><td>Nom au-dessus, étiquette toujours dans l'image</td></tr>
+    <tr><td>Cadres décalés</td><td>Mauvais alignement avec une webcam non 640 × 480</td><td>Canvas à la résolution réelle</td></tr>
+    <tr><td>Supabase obligatoire</td><td>Sans <code>.env</code>, l'application ne démarrait pas</td><td>Supabase optionnel</td></tr>
+  </table>
+  <p>Deux optimisations : ne charger que les 2 modèles utiles d'InsightFace sur 5 (~32 % plus rapide par image) et choisir la taille de détection (320 ou 640 px) selon la machine.</p>
+
+  <!-- ============================================================ 07 -->
+  <div class="step inline">
+    <div class="eyebrow">Étape 07</div>
+    <h1>Refonte de décembre</h1>
+    <p class="lead">Une revue complète du code, faite comme une revue professionnelle de pull request, a classé les problèmes par gravité. Le plus grave : <strong>la plateforme n'avait aucune authentification</strong> — n'importe qui sur le réseau pouvait enrôler, supprimer une personne ou lire les pointages.</p>
+    <p>La refonte a été menée en petites étapes vérifiables (pull requests relues, testées, intégrées une à une), chacune validée par les tests automatiques et, pour la caméra, par un test réel à la webcam.</p>
+  </div>
+</section>
+
+<section style="break-before:page">
+  <h2 style="margin-top:0">Bugs trouvés et corrigés</h2>
+  <p>Plusieurs défauts n'étaient visibles qu'en lisant le code ou en testant en conditions réelles :</p>
+  <table>
+    <tr><th style="width:31%">Problème</th><th style="width:36%">Conséquence</th><th>Correction</th></tr>
+    <tr><td>Les fraudes n'étaient jamais enregistrées</td><td>La carte « Alertes anti-fraude » restait toujours à 0</td><td>Une alerte par visage suivi</td></tr>
+    <tr><td>Pointage toutes les 10 s</td><td>6 pointages pour une minute devant la caméra ; un redémarrage re-pointait la même personne</td><td>Une fois par fenêtre de 30 min, restaurée au démarrage</td></tr>
+    <tr><td>Statistiques sur les 100 derniers pointages, journée coupée en UTC</td><td>« Présents aujourd'hui » faux dès que la journée est chargée</td><td>Calcul sur toute la journée, dans le fuseau local</td></tr>
+    <tr><td>Embeddings copiés dans l'image Docker</td><td>Données biométriques publiées avec l'image</td><td>Montés en volume ; image sans données</td></tr>
+    <tr><td>Anti-fraude géométrique</td><td>Une photo bougée devant la caméra était acceptée (test réel)</td><td>Épreuve de relief (étape 08)</td></tr>
+    <tr><td>Synchronisation Supabase au pointage suivant</td><td>Après une coupure, tableau de bord faux d'ici là</td><td>Renvoi automatique toutes les 30 s</td></tr>
+    <tr><td>Import de l'ancienne base après une suppression</td><td>Des personnes retirées seraient revenues au redémarrage</td><td>Import unique, sur une base neuve seulement</td></tr>
+    <tr><td>Changement d'affichage au scanner</td><td>La connexion au serveur se rouvrait : vivacité à refaire, connexion fantôme</td><td>Connexion indépendante des préférences, test dédié</td></tr>
+  </table>
+
+  <h2>Sécurité</h2>
+  <div class="grid2">
+    <div class="card"><h3>Deux rôles</h3><p><strong>Administrateur</strong> : tout (enrôler, renommer, retirer). <strong>Lecteur</strong> : tableau de bord, liste des personnes et scanner — le poste de pointage. Les droits sont vérifiés par le serveur, l'interface masque en plus ce qui est interdit.</p></div>
+    <div class="card"><h3>Protections</h3><p>Session dans un cookie signé (HttpOnly, SameSite=Strict), protection contre les requêtes venant d'un autre site (CSRF), WebSocket authentifié, mot de passe comparé en temps constant, 5 essais faux en 5 minutes bloquent l'adresse.</p></div>
+  </div>
+
+  <h2>Données : ce qui reste sur la machine</h2>
+  <table>
+    <tr><th>Donnée</th><th>Où</th><th>Pourquoi</th></tr>
+    <tr><td>Personnes (identifiant + nom)</td><td>base locale et Supabase</td><td>Le nom peut changer sans perdre l'historique</td></tr>
+    <tr><td>Embeddings, miniatures</td><td><strong>base locale uniquement</strong></td><td>Données biométriques (RGPD art. 9) : jamais envoyées dans le cloud</td></tr>
+    <tr><td>Pointages et alertes</td><td>base locale, puis Supabase</td><td>Une coupure réseau ne perd rien</td></tr>
+  </table>
+</section>
+
+<section style="break-before:page">
+  <h2 style="margin-top:0">Architecture</h2>
+  <p>Le fichier principal du serveur mélangeait routes, règles métier et accès aux données (547 lignes). Il ne fait plus que l'assemblage (120 lignes) ; les règles métier sont testables sans serveur.</p>
+  <pre class="tree">core/        moteur IA partagé : détection, identification, suivi et vivacité, base locale SQLite
+web/         serveur FastAPI
+  routers/     une route = lire la requête -> vérifier le rôle -> appeler un service
+  services/    règles métier (enrôlement, personnes, tableau de bord), sans FastAPI
+  auth.py      session, rôles, protection CSRF
+frontend/    interface React + TypeScript (pages, composants, client typé de l'API)
+src/         scripts : capture, encodage, webcam OpenCV, évaluation
+tests/       tests Python · frontend/src/**/*.test.ts : tests de l'interface</pre>
+
+  <h2>Interface React + TypeScript</h2>
+  <p>Les pages HTML générées par le serveur et leur JavaScript (~2 200 lignes sans typage) ont été remplacées par une application React en TypeScript strict. <strong>Le design est resté identique</strong> (même feuille de style), mais le code est découpé en composants réutilisables, la caméra est gérée par un seul module pour le scanner et l'enrôlement, et le contrat avec le serveur est décrit par des types. Nouveautés : renommage d'une personne et consigne animée « Tournez la tête ».</p>
+
+  <h2>Qualité</h2>
+  <div class="kpis three">
+    <div class="kpi"><b>87</b><span>tests Python : moteur, base locale, vivacité, pointages, API, rôles, services</span></div>
+    <div class="kpi"><b>22</b><span>tests de l'interface (Vitest), dont la connexion du scanner</span></div>
+    <div class="kpi"><b>2</b><span>vérifications automatiques (GitHub Actions) à chaque modification : Python et interface</span></div>
+  </div>
+  <p>Les tests n'ont pas besoin du vrai modèle d'IA : un faux détecteur rend leurs résultats rapides et reproductibles. Chaque bug corrigé a son test, écrit de façon à échouer sur l'ancien code.</p>
+</section>
+
+<!-- ============================================================ 08 -->
+<section class="step">
+  <div class="eyebrow">Étape 08</div>
+  <h1>Anti-fraude par relief</h1>
+  <p class="lead">Le risque principal d'un contrôle d'accès facial est la photo (ou l'écran) présentée à la caméra. Cette étape montre comment un test réel a fait tomber deux solutions avant la bonne.</p>
+
+  <h2>Deux échecs mesurés</h2>
+  <div class="grid2">
+    <div class="card"><h3>1. Le contrôle géométrique</h3><p>Il mesurait la variation du rapport « distance nez–yeux / écart des yeux ». Test réel : une photo sur un <strong>téléphone tenu en main</strong> a été acceptée (« Vérifié », vivacité 96 %). Incliner le téléphone fait varier ce rapport, exactement comme une vraie tête.</p></div>
+    <div class="card"><h3>2. Le modèle de vivacité d'InsightFace</h3><p>Sur l'image webcam, il a donné <strong>0,91 à la photo sur téléphone et 0,95 au vrai visage</strong> : impossible à séparer par un seuil. Sur une image seule, il refuse aussi 17 % des vrais visages du dataset au seuil standard de 0,95.</p></div>
+  </div>
+
+  <h2>L'idée : une photo est plate, une tête est en 3D</h2>
+  <p>On exprime la position du nez dans le repère formé par les deux yeux et le milieu de la bouche : <span class="mono">nez = œil gauche + a·(œil droit − œil gauche) + b·(bouche − œil gauche)</span>. Déplacer, tourner, incliner ou rapprocher une photo est une transformation <strong>affine</strong> : elle ne change pas (a, b). Pour une photo, <strong>a reste constant</strong> ; quand une vraie tête tourne, le nez, en relief, se décale vers un œil et a varie fortement.</p>
+  <figure>
+    <svg viewBox="0 0 640 170" width="100%" xmlns="http://www.w3.org/2000/svg" font-family="Inter, sans-serif" font-size="11">
+      <text x="160" y="16" text-anchor="middle" font-weight="700" fill="#0f172a">Photo bougée : a ne change pas</text>
+      <text x="480" y="16" text-anchor="middle" font-weight="700" fill="#0f172a">Vraie tête qui tourne : a varie</text>
+      <g fill="none" stroke="#9ca3af" stroke-width="1.5">
+        <ellipse cx="70" cy="85" rx="34" ry="44"/>
+        <ellipse cx="160" cy="85" rx="26" ry="44" transform="rotate(-12 160 85)"/>
+        <ellipse cx="250" cy="85" rx="38" ry="40" transform="rotate(14 250 85)"/>
+        <ellipse cx="390" cy="85" rx="34" ry="44"/><ellipse cx="480" cy="85" rx="34" ry="44"/><ellipse cx="570" cy="85" rx="34" ry="44"/>
+      </g>
+      <g fill="#0d9488">
+        <!-- photos : mêmes points relatifs -->
+        <circle cx="58" cy="72" r="3"/><circle cx="82" cy="72" r="3"/><circle cx="70" cy="91" r="3.5" fill="#b45309"/><circle cx="70" cy="108" r="3"/>
+        <g transform="rotate(-12 160 85)"><circle cx="151" cy="72" r="3"/><circle cx="169" cy="72" r="3"/><circle cx="160" cy="91" r="3.5" fill="#b45309"/><circle cx="160" cy="108" r="3"/></g>
+        <g transform="rotate(14 250 85)"><circle cx="237" cy="74" r="3"/><circle cx="263" cy="74" r="3"/><circle cx="250" cy="93" r="3.5" fill="#b45309"/><circle cx="250" cy="110" r="3"/></g>
+        <!-- vraie tête : le nez se décale -->
+        <circle cx="378" cy="72" r="3"/><circle cx="402" cy="72" r="3"/><circle cx="381" cy="91" r="3.5" fill="#b45309"/><circle cx="390" cy="108" r="3"/>
+        <circle cx="468" cy="72" r="3"/><circle cx="492" cy="72" r="3"/><circle cx="480" cy="91" r="3.5" fill="#b45309"/><circle cx="480" cy="108" r="3"/>
+        <circle cx="558" cy="72" r="3"/><circle cx="582" cy="72" r="3"/><circle cx="579" cy="91" r="3.5" fill="#b45309"/><circle cx="570" cy="108" r="3"/>
+      </g>
+      <g fill="#6b7280" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10">
+        <text x="70" y="148">a = 0,24</text><text x="160" y="148">a = 0,24</text><text x="250" y="148">a = 0,24</text>
+        <text x="390" y="148">a = −0,14</text><text x="480" y="148">a = 0,24</text><text x="570" y="148">a = 0,61</text>
+      </g>
+      <line x1="320" y1="28" x2="320" y2="158" stroke="#e5e7eb"/>
+    </svg>
+  </figure>
+  <p class="caption">Schéma : points des yeux et de la bouche en vert, nez en orange. Une photo, même tournée ou inclinée, garde le nez au même endroit du repère ; une tête qui tourne le déplace. Valeurs de a calculées sur les points dessinés.</p>
+  <p>Une personne immobile ne se distingue pas d'une photo. Le scanner pose donc une <strong>épreuve active</strong>, comme les applications bancaires : « Tournez la tête à gauche puis à droite ». Tant que le relief n'a pas été observé, le visage reste « à vérifier » et n'est <strong>jamais pointé</strong>.</p>
+</section>
+
+<section style="break-before:page">
+  <h2 style="margin-top:0">Calibration du seuil, par la mesure</h2>
+  <p>Le script <code>scripts/calibrer_vivacite.py</code> déforme une photo de chaque personne 150 fois (perspective forte, rotation, distance, compression JPEG), comme un téléphone bougé dans tous les sens, puis tire 3 000 séquences de 20 images par visage :</p>
+  <table>
+    <tr><th>Seuil d'étendue de a (10e – 90e centile)</th><th class="num">Photos acceptées à tort</th></tr>
+    <tr><td>0,25</td><td class="num">3,6 %</td></tr>
+    <tr><td>0,35</td><td class="num">0,02 %</td></tr>
+    <tr><td><strong>0,40 (retenu)</strong></td><td class="num"><strong>0 %</strong></td></tr>
+  </table>
+  <p>Une vraie tête qui tourne atteint 0,5 à 0,85. Le premier seuil essayé (0,25) aurait accepté jusqu'à 21 % des fenêtres pour un visage petit et flou : c'est la mesure, et non l'intuition, qui a fixé 0,40.</p>
+  <div class="grid2">
+    <div class="card"><h3>Au scanner</h3><p>Une fois validé, le statut reste acquis tant que la même personne est suivie. Il est perdu si l'identité change sur la piste (un inconnu qui présente la photo de quelqu'un), si le visage sort de l'image, ou sur veto du modèle.</p></div>
+    <div class="card"><h3>À l'enrôlement</h3><p>Les poses « Gauche » et « Droite » ne sont photographiées que si la tête a vraiment tourné (dans des sens opposés). Le serveur refuse un enrôlement sans relief : photo plate au plus 0,41, vraie tête 0,77 à 1,22, seuil 0,50.</p></div>
+  </div>
+  <p>Le modèle d'InsightFace reste utile en <strong>veto</strong> : s'il juge un visage faux sur 7 images consécutives (médiane &lt; 0,50), c'est une fraude grossière, signalée en alerte.</p>
+  <div class="callout"><h3>Validé à la webcam</h3>
+    <p>Vrai visage immobile : consigne « Tournez la tête », pas de pointage. <strong>Photo sur téléphone bougée dans tous les sens : jamais validée</strong> (le modèle seul lui donnait 81 %). Vraie tête qui tourne : validée et pointée.</p></div>
+  <div class="callout warn"><h3>Limite assumée</h3>
+    <p>Une <strong>vidéo</strong> de la personne qui tourne la tête, un masque 3D ou une photo pliée ont du relief : ce critère ne les arrête pas. Les mesures de photos bougées sont simulées par calcul ; un taux sur un grand jeu de vraies fraudes reste à établir (protocole, §5).</p></div>
+</section>
+
+<!-- ============================================================ 09 -->
+<section class="step">
+  <div class="eyebrow">Étape 09</div>
+  <h1>Évaluation</h1>
+  <p>Le script <code>src/04_evaluate.py</code> mesure le système réellement utilisé (ArcFace) et produit <code>docs/evaluation_report.md</code>. Quatre tests complémentaires, sur le dataset de 5 personnes :</p>
+  <table>
+    <tr><th>Test</th><th>Question posée</th><th class="num">Résultat</th></tr>
+    <tr><td>Test externe</td><td>Reconnaît-il des photos prises un autre jour ?</td><td class="num">12 / 12</td></tr>
+    <tr><td>Leave-one-out</td><td>Chaque photo, comparée à toutes les autres, est-elle bien identifiée ?</td><td class="num">97 / 97</td></tr>
+    <tr><td>Personnes absentes</td><td>Chaque personne retirée de la base est-elle répondue « Inconnu » ?</td><td class="num">109 / 109</td></tr>
+    <tr><td>Paires de photos</td><td>Taux d'erreur quand faux positifs = faux négatifs (EER)</td><td class="num">0,10 %</td></tr>
+  </table>
+  <figure><img src="../similarity_distribution.png" alt="Distribution des similarités"></figure>
+  <p class="caption">Pourquoi un seuil à 0,45 : deux personnes différentes (rouge) ne dépassent jamais 0,34 ; la même personne (vert) est presque toujours au-dessus de 0,45.</p>
+</section>
+
+<section style="break-before:page">
+  <figure><img src="../threshold_tradeoff.png" alt="Compromis du seuil"></figure>
+  <p class="caption">Compromis du seuil. À gauche, faux positifs (FAR) et faux négatifs (FRR) sur les paires de photos. À droite, identification complète : les connus sont reconnus à 100 % jusqu'à 0,64 et aucun inconnu n'est accepté au-delà de 0,34.</p>
+  <h2>Faux positifs et faux négatifs</h2>
+  <p>Un faux positif (un inconnu accepté sous l'identité de quelqu'un) est l'erreur la plus grave pour un contrôle d'accès. Un faux négatif (une personne connue non reconnue) est gênant, mais la personne peut réessayer. Au seuil 0,45 : <strong>FAR 0 % et FRR 1,34 %</strong> sur les paires de photos.</p>
+  <h2>Performances</h2>
+  <table>
+    <tr><th>Mesure (processeur, sans GPU)</th><th class="num">Temps</th></tr>
+    <tr><td>Détection + embedding d'une image, taille de détection 640 px (machine d'évaluation)</td><td class="num">~470 ms</td></tr>
+    <tr><td>Scanner web, 640 px (machine de développement)</td><td class="num">~220 ms</td></tr>
+    <tr><td>Scanner web, 320 px (machine de développement) — ≈ 5 images/s</td><td class="num">~125 ms</td></tr>
+    <tr><td>Recherche FAISS + vote</td><td class="num">0,02 ms</td></tr>
+  </table>
+  <p>La taille de détection 320 px est environ 1,7 fois plus rapide et suffit pour un poste de pointage, où l'on se tient près de la caméra.</p>
+  <h2>Tests par condition</h2>
+  <p>Un protocole (<code>docs/protocole_tests.md</code>) prévoit des tests visage de face, tête tournée, éclairage faible, contre-jour, distance, plusieurs personnes, personnes inconnues et fraudes (photos et écrans filmés), avec un mode de capture qui conserve toutes les images, même ratées, pour ne pas biaiser le test.</p>
+  <div class="callout"><h3>Lecture honnête des chiffres</h3>
+    <p>Avec 5 personnes et une ou deux séances photo, ces résultats sont encourageants mais pas une preuve statistique. Le leave-one-out est optimiste, car les photos d'une même séance se ressemblent beaucoup. Le test externe est plus représentatif d'un usage réel.</p></div>
+</section>
+
+<!-- ============================================================ 10 -->
+<section class="step">
+  <div class="eyebrow">Étape 10</div>
+  <h1>Limites et perspectives</h1>
+  <h2>Limites actuelles</h2>
+  <div class="grid2">
+    <div class="card"><h3>Anti-fraude</h3><p>Le relief arrête les photos et les écrans, mais pas une vidéo de la personne qui tourne la tête, ni un masque 3D. Taux à mesurer sur de vraies fraudes.</p></div>
+    <div class="card"><h3>Petit dataset</h3><p>5 personnes : il faudrait plus de personnes, de séances et d'éclairages pour des chiffres solides.</p></div>
+    <div class="card"><h3>Conditions difficiles</h3><p>Visage très tourné, contre-jour, visage trop petit (moins de 40 px), masque.</p></div>
+    <div class="card"><h3>Licence des modèles</h3><p>Les modèles InsightFace sont distribués pour un usage non commercial (recherche, enseignement) : un produit exigerait une licence ou d'autres modèles.</p></div>
+    <div class="card"><h3>Biais possibles</h3><p>Un modèle pré-entraîné peut être moins précis sur des populations peu représentées dans ses données d'entraînement.</p></div>
+    <div class="card"><h3>Données sensibles</h3><p>La biométrie impose consentement, stockage protégé et droit de retrait (RGPD). Les embeddings restent sur la machine ; l'enrôlement par import repose sur la confiance dans l'administrateur.</p></div>
+  </div>
+  <h2>Ce qui a été réalisé depuis la première version du rapport</h2>
+  <ul>
+    <li><span class="tag ok">fait</span> Vraie détection de vivacité : épreuve active de relief + veto d'un modèle dédié.</li>
+    <li><span class="tag ok">fait</span> Sécuriser la plateforme : authentification, rôles, protection CSRF.</li>
+    <li><span class="tag ok">fait</span> Tests automatisés du moteur (seuil, vote, choix du visage), de l'API et de l'interface.</li>
+  </ul>
+  <h2>Perspectives</h2>
+  <ol class="numbered">
+    <li>Agrandir le dataset et réaliser les tests par condition du protocole, dont un jeu de vraies fraudes.</li>
+    <li>Contrer la vidéo rejouée : défi aléatoire (direction imposée au hasard) ou caméra de profondeur.</li>
+    <li>Servir la plateforme en HTTPS pour l'utiliser depuis d'autres appareils du réseau.</li>
+    <li>Accélérer : GPU ou modèle plus léger pour plusieurs caméras.</li>
+    <li>Mesurer les biais : précision comparée entre groupes de population.</li>
+  </ol>
+</section>
+
+<section class="avoid">
+  <h2>Ce que ce projet m'a appris</h2>
+  <ul>
+    <li><strong>La qualité des données compte autant que le modèle</strong> : la plus grosse amélioration est venue du nettoyage du dataset, pas d'un changement d'algorithme.</li>
+    <li><strong>Un seuil se justifie par des mesures</strong> (distributions, FAR/FRR, taux de fausse acceptation), pas par intuition : le seuil de relief est passé de 0,25 à 0,40 à cause d'un seul visage flou.</li>
+    <li><strong>Un test réel vaut mieux qu'une hypothèse</strong> : l'anti-fraude et le modèle de vivacité semblaient fonctionner, jusqu'à ce qu'une photo sur un téléphone tenu en main passe devant la caméra.</li>
+    <li><strong>Une propriété géométrique simple peut battre un modèle appris</strong> quand on comprend ce qu'on mesure : l'invariance affine sépare une photo d'une tête mieux qu'un réseau de neurones sur une image webcam.</li>
+    <li><strong>Évaluer honnêtement</strong> : séparer les photos de test, mesurer les inconnus et reconnaître les limites de l'échantillon.</li>
+    <li><strong>Un système d'IA est aussi une application</strong> : temps réel, robustesse, sécurité, protection des données, tests et revue de code font partie du travail.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ ANNEXE -->
+<section class="step compact">
+  <div class="eyebrow">Annexe</div>
+  <h1>Installation et utilisation</h1>
+  <p>Code source : <strong>github.com/donsfak/FaceGuard</strong> · Python 3.10 à 3.12, Node.js 20+ pour compiler l'interface.</p>
+  <pre class="code"><span class="c"># Dépendances et interface</span>
+python3 -m venv ~/.venvs/faceguard &amp;&amp; source ~/.venvs/faceguard/bin/activate
+pip install -r web/requirements.txt
+cd frontend &amp;&amp; npm ci &amp;&amp; npm run build &amp;&amp; cd ..
+
+<span class="c"># Mots de passe (web/.env)</span>
+FACEGUARD_ADMIN_PASSWORD=...      <span class="c"># administrateur</span>
+FACEGUARD_VIEWER_PASSWORD=...     <span class="c"># facultatif : compte lecteur (poste de pointage)</span>
+FACEGUARD_SECRET_KEY=...          <span class="c"># sessions valides après un redémarrage</span>
+
+<span class="c"># Lancement</span>
+cd web &amp;&amp; uvicorn app:app --host 127.0.0.1 --port 8001</pre>
+  <table>
+    <tr><th>Page</th><th>Rôle</th><th>Accès</th></tr>
+    <tr><td><code>/</code></td><td>Tableau de bord : présents du jour, pointages, alertes</td><td>admin, lecteur</td></tr>
+    <tr><td><code>/scanner</code></td><td>Reconnaissance en direct depuis la webcam du navigateur</td><td>admin, lecteur</td></tr>
+    <tr><td><code>/people</code></td><td>Personnes enregistrées ; renommage et retrait</td><td>lecture : tous ; modification : admin</td></tr>
+    <tr><td><code>/register</code></td><td>Enrôlement : 8 à 10 photos (caméra guidée et/ou import)</td><td>admin</td></tr>
+  </table>
+  <h2>Scripts</h2>
+  <pre class="code"><span class="c"># 1. Photographier une personne (qui a donné son accord)</span>
+python src/01_capture_dataset.py --name marie --count 20
+<span class="c"># 2. Construire la base de visages à partir de dataset/</span>
+python src/02_encode_faces.py
+<span class="c"># 3. Reconnaissance temps réel (q = quitter, s = capture, l = vivacité)</span>
+python src/03_recognize_webcam.py --det-size 320
+<span class="c"># 4. Évaluation complète -> docs/evaluation_report.md ; calibration de la vivacité</span>
+python src/04_evaluate.py
+python scripts/calibrer_vivacite.py</pre>
+  <h2>Réglages</h2>
+  <p>Paramètres dans <code>core/config.py</code>, modifiables par variables d'environnement : <code>FACE_THRESHOLD</code> (0,45), <code>FACE_DET_SIZE</code> (320 ou 640), <code>FACE_KNN_K</code> (3), <code>FACE_SMOOTHING</code> (15), <code>FACE_LIVENESS_PARALLAX</code> (0,40), <code>FACE_ENROLL_PARALLAX</code> (0,50), <code>FACE_ATTENDANCE_WINDOW_MINUTES</code> (30), <code>FACE_TIMEZONE</code>, <code>FACE_LIVENESS=0</code> pour désactiver la vivacité.</p>
+  <h2>Documents du dépôt</h2>
+  <table>
+    <tr><th>Fichier</th><th>Contenu</th></tr>
+    <tr><td><code>README.md</code></td><td>Présentation, installation, API, données, réglages, organisation du code</td></tr>
+    <tr><td><code>docs/evaluation_report.md</code></td><td>Résultats détaillés et graphiques</td></tr>
+    <tr><td><code>docs/protocole_tests.md</code></td><td>Tests par condition, fraudes et répétition de la démonstration</td></tr>
+    <tr><td><code>docs/fiche_oral.md</code></td><td>Explications des concepts (embedding, seuil, erreurs…)</td></tr>
+    <tr><td><code>docs/supabase_setup.sql</code></td><td>Création sécurisée des tables des personnes et des pointages</td></tr>
+    <tr><td><code>docs/rapport/rapport.html</code></td><td>Source de ce rapport (<code>python scripts/generer_rapport.py</code>)</td></tr>
+  </table>
+</section>
+
+</body>
+</html>

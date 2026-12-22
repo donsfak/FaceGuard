@@ -12,7 +12,7 @@ Deux interfaces partagent le même cœur IA (`core/`) :
 - des **scripts** en ligne de commande (`src/`) : capture du dataset, encodage,
   reconnaissance dans une fenêtre OpenCV, évaluation.
 
-> 📄 **Rapport de projet complet (PDF, 14 pages)** : [`docs/FaceGuard_rapport_projet.pdf`](docs/FaceGuard_rapport_projet.pdf) — toutes les étapes, des choix techniques à l'évaluation.
+> 📄 **Rapport de projet complet (PDF, 16 pages, mis à jour avec la refonte de décembre 2026)** : [`docs/FaceGuard_rapport_projet.pdf`](docs/FaceGuard_rapport_projet.pdf) — toutes les étapes, des choix techniques à l'évaluation.
 
 ## Sommaire
 
@@ -251,8 +251,11 @@ Tests par condition (face, tête tournée, éclairage, plusieurs personnes, inco
 fraudes) : suivre [`docs/protocole_tests.md`](docs/protocole_tests.md), puis relancer
 `04_evaluate.py` et `scripts/calibrer_vivacite.py`.
 
-Autres scripts : `scripts/diagnostic_supabase.py` (vérifie la configuration Supabase) et
-`scripts/migrer_base_locale.py` (import manuel d'une ancienne base `.npz`).
+Autres scripts : `scripts/diagnostic_supabase.py` (vérifie la configuration Supabase),
+`scripts/migrer_base_locale.py` (import manuel d'une ancienne base `.npz`) et
+`scripts/generer_rapport.py` (régénère le rapport PDF à partir de sa source
+`docs/rapport/rapport.html` ; nécessite `pip install playwright` puis
+`python -m playwright install chromium-headless-shell`).
 
 ## Données et confidentialité
 

@@ -49,6 +49,13 @@ LIVENESS_ENABLED = os.getenv("FACE_LIVENESS", "1") == "1"
 #    cas est un petit visage flou). Une vraie tête qui tourne : amplitude 0.5 à 0.85.
 LIVENESS_PARALLAX = float(os.getenv("FACE_LIVENESS_PARALLAX", "0.40"))      # étendue 10e-90e centile
 LIVENESS_PARALLAX_WINDOW = int(os.getenv("FACE_LIVENESS_PARALLAX_WINDOW", "20"))  # images observées
+# Même critère à l'ENRÔLEMENT par caméra : étendue (max - min) de `a` sur les photos
+# prises à la caméra, poses « Gauche » et « Droite » comprises. Mesuré sur des
+# enrôlements de 8 photos : photo plate au plus 0.41, vraie tête 0.77 à 1.22.
+ENROLL_PARALLAX = float(os.getenv("FACE_ENROLL_PARALLAX", "0.50"))
+# Côté navigateur : décalage minimal de `a` (par rapport à la photo de face) avant
+# de prendre la photo des poses « Gauche » / « Droite ».
+ENROLL_TURN = float(os.getenv("FACE_ENROLL_TURN", "0.30"))
 # 2) Modèle d'InsightFace (liveness.onnx) en VETO seulement : sur une image webcam
 #    (visage ~100 px, JPEG), il a donné 0.91 à une photo sur téléphone contre 0.95
 #    à un vrai visage — inutilisable comme juge, utile contre les fraudes grossières.

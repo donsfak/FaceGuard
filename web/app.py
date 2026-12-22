@@ -50,6 +50,7 @@ from core.attendance import compute_stats, day_start_utc, is_suspicious, local_t
 from core.engine import FaceEngine, choose_consistent_faces, largest_face, normalize_name  # noqa: E402
 from core.migration import migrate_if_needed  # noqa: E402
 from core.store import LocalStore, NameTaken, Person  # noqa: E402
+from core.tracking import parallax_coords  # noqa: E402
 from database import client as db_client  # noqa: E402
 from database.crud import Repository, supabase_status  # noqa: E402
 from engine.stream import gate as stream_gate  # noqa: E402
@@ -72,6 +73,8 @@ DOMINANT_FACE_RATIO = 2.5
 SAME_PERSON_MIN_SIM = 0.35
 # Au-dessus, le nouveau visage est déjà connu sous un autre nom.
 DUPLICATE_SIM = 0.55
+# En dessous de 3 photos caméra, pas de vérification du relief (enrôlement par import).
+MIN_CAMERA_PHOTOS_FOR_RELIEF = 3
 
 
 def _startup_sync(repo: Repository, store: LocalStore):
@@ -188,7 +191,7 @@ def logout(request: Request):
 # -------------------------------------------------------------- personnes
 @app.get("/api/config")
 def api_config():
-    return {"min_photos": MIN_PHOTOS, "max_photos": MAX_PHOTOS}
+    return {"min_photos": MIN_PHOTOS, "max_photos": MAX_PHOTOS, "enroll_turn": config.ENROLL_TURN}
 
 
 @app.get("/api/people")
@@ -251,13 +254,33 @@ def register_user(name: str = Form(...), files: list[UploadFile] = File(...),
     # Dans chaque photo on garde le visage cohérent avec les autres photos
     # (une personne en arrière-plan n'est pas enrôlée par erreur).
     chosen, _ = choose_consistent_faces(faces_per_image, min_sim=SAME_PERSON_MIN_SIM)
-    embeddings, kept = [], []
-    for emb, img, src, fname in zip(chosen, images, sources, filenames):
+    embeddings, kept, camera_parallax = [], [], []
+    for emb, faces, img, src, fname in zip(chosen, faces_per_image, images, sources, filenames):
         if emb is None:
             rejected.append({"file": fname, "reason": "ne ressemble pas aux autres photos"})
-        else:
-            embeddings.append(emb)
-            kept.append((img, src))
+            continue
+        embeddings.append(emb)
+        kept.append((img, src))
+        if src == "web":
+            face = max(faces, key=lambda f: float(f.normed_embedding @ emb))   # le visage retenu
+            coords = parallax_coords(face.kps)
+            if coords is not None:
+                camera_parallax.append(coords[0])
+
+    # Épreuve de relief : des photos prises à la caméra d'une photo (ou d'un écran)
+    # montrent toujours le nez au même endroit du visage ; une vraie tête qui suit les
+    # poses « Gauche » / « Droite » non (voir core/tracking.py et config.ENROLL_PARALLAX).
+    if len(camera_parallax) >= MIN_CAMERA_PHOTOS_FOR_RELIEF:
+        relief = float(np.ptp(camera_parallax))
+        if relief < config.ENROLL_PARALLAX:
+            raise HTTPException(
+                status_code=400,
+                detail={"message": "Les photos prises à la caméra ne montrent pas de relief (étendue "
+                                   f"{relief:.2f}, minimum {config.ENROLL_PARALLAX:.2f}) : la personne doit "
+                                   "vraiment tourner la tête pour les poses « Gauche » et « Droite ». "
+                                   "Une photo ou un écran présenté à la caméra ne peut pas être enrôlé.",
+                        "rejected": rejected},
+            )
 
     existing = _store().find_by_name(clean_name)
     existing_count = existing.embeddings if existing else 0
@@ -436,8 +459,12 @@ def check_face(file: UploadFile = File(...), mode: str = Form("camera")):
                          live_score=round(live, 3))
     name, sim = engine.identify(face.normed_embedding)
     known = None if name == config.UNKNOWN_LABEL else name
+    coords = parallax_coords(face.kps)
     return reply("ok", "Photo exploitable." if imported else "Parfait, ne bougez plus.", face,
-                 known_as=known, similarity=round(sim, 3), background_faces=background)
+                 known_as=known, similarity=round(sim, 3), background_faces=background,
+                 # position du nez dans le repère (yeux, bouche) : l'interface vérifie que la
+                 # tête a vraiment tourné pour les poses « Gauche » / « Droite »
+                 parallax=None if coords is None else round(coords[0], 4))
 
 
 def _make_thumbnail(person: Person) -> bytes | None:

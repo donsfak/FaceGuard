@@ -64,6 +64,10 @@ CREATE TABLE IF NOT EXISTS attendance (
     synced            INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS attendance_timestamp_idx ON attendance(timestamp);
+CREATE TABLE IF NOT EXISTS meta (
+    key    TEXT PRIMARY KEY,
+    value  TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS attendance_unsynced_idx ON attendance(synced) WHERE synced = 0;
 """
 
@@ -252,6 +256,20 @@ class LocalStore:
 
     def is_empty(self) -> bool:
         return not self._query("SELECT 1 FROM persons LIMIT 1")
+
+    def is_pristine(self) -> bool:
+        """Base jamais utilisée : ni personne, ni pointage. Une base vidée par
+        l'opérateur (toutes les personnes retirées) n'est PAS neuve."""
+        return self.is_empty() and not self._query("SELECT 1 FROM attendance LIMIT 1")
+
+    def get_meta(self, key: str) -> str | None:
+        rows = self._query("SELECT value FROM meta WHERE key = ?", (key,))
+        return rows[0]["value"] if rows else None
+
+    def set_meta(self, key: str, value: str):
+        with self._lock:
+            self._conn.execute("INSERT INTO meta (key, value) VALUES (?, ?) "
+                               "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
 
     # ------------------------------------------------------------ pointages
     def add_attendance(self, user_name: str, liveness_status: str, confidence_score: float,

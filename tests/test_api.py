@@ -69,7 +69,7 @@ def test_connexion(client):
     assert login(client).status_code == 204
     assert client.get("/api/session").json() == {"authenticated": True}
     assert client.get("/api/logs").json()["stats"]["registered"] == 2
-    assert client.get("/api/config").json() == {"min_photos": 8, "max_photos": 10}
+    assert client.get("/api/config").json() == {"min_photos": 8, "max_photos": 10, "enroll_turn": 0.30}
 
 
 def test_trop_d_essais_bloque(client):
@@ -183,3 +183,78 @@ def test_enrolement_camera_refuse_une_photo(client, engine, base_vectors):
     r = client.post("/api/check-face", files={"file": ("c.jpg", jpeg, "image/jpeg")}, data={"mode": "import"},
                     headers=ORIGIN)
     assert r.json()["status"] == "ok"
+
+
+class _TurningFaceApp:
+    """Détecteur factice : à chaque image, le même visage dont le nez se décale
+    (tête qui tourne) ou reste fixe (photo présentée à la caméra)."""
+
+    def __init__(self, embedding, shifts):
+        from conftest import FakeFace
+
+        self.faces = []
+        for dx in shifts:
+            f = FakeFace(embedding, bbox=(200, 100, 400, 360))
+            f.kps = f.kps.copy()
+            f.kps[2, 0] += dx          # le nez seul bouge : relief
+            self.faces.append(f)
+        self.calls = 0
+
+    def get(self, image):
+        face = self.faces[self.calls % len(self.faces)]
+        self.calls += 1
+        return [face]
+
+
+def _enroll(client, prefix, n=8):
+    import cv2
+    import numpy as np
+
+    img = np.full((480, 640, 3), 128, np.uint8)
+    jpeg = cv2.imencode(".jpg", img)[1].tobytes()
+    files = [("files", (f"{prefix}_{i + 1}.jpg", jpeg, "image/jpeg")) for i in range(n)]
+    return client.post("/api/enrollments", data={"name": "Carla"}, files=files, headers=ORIGIN)
+
+
+def test_enrolement_camera_sans_relief_refuse(client, engine, base_vectors):
+    # Une photo tenue devant la caméra : le nez ne bouge jamais dans le repère du visage.
+    import numpy as np
+
+    login(client)
+    engine.app = _TurningFaceApp(np.random.default_rng(9).normal(size=512), [0] * 8)
+    r = _enroll(client, "camera")
+    assert r.status_code == 400 and "relief" in r.json()["detail"]["message"]
+
+
+def test_enrolement_camera_avec_tete_qui_tourne(client, engine, base_vectors):
+    import numpy as np
+
+    login(client)
+    # Visage inconnu de la base (pas un doublon d'alice ou bob), qui tourne la tête.
+    rng = np.random.default_rng(7)
+    engine.app = _TurningFaceApp(rng.normal(size=512), [0, -16, 16, 0, 2, -2, 4, 0])
+    r = _enroll(client, "camera")
+    assert r.status_code == 200, r.json()
+    assert r.json()["added"] == 8
+
+
+def test_enrolement_par_import_sans_epreuve(client, engine, base_vectors):
+    import numpy as np
+
+    login(client)
+    engine.app = _TurningFaceApp(np.random.default_rng(8).normal(size=512), [0] * 8)
+    assert _enroll(client, "import").status_code == 200
+
+
+def test_check_face_renvoie_la_position_du_nez(client, engine, base_vectors):
+    import cv2
+    import numpy as np
+
+    login(client)
+    engine.app = _TurningFaceApp(base_vectors["alice"], [0])
+    img = np.full((480, 640, 3), 128, np.uint8)
+    cv2.putText(img, "x" * 30, (20, 240), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 0), 2)
+    r = client.post("/api/check-face", files={"file": ("c.jpg", cv2.imencode(".jpg", img)[1].tobytes(), "image/jpeg")},
+                    data={"mode": "camera"}, headers=ORIGIN)
+    assert r.json()["status"] == "ok" and r.json()["parallax"] is not None
+    assert client.get("/api/config").json()["enroll_turn"] == 0.30

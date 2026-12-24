@@ -33,7 +33,7 @@ interface Camera {
 
 /** Webcam du navigateur dans `videoRef`. Libérée en quittant la page (sinon une
  *  autre page, ou un autre onglet, ne peut pas l'ouvrir). */
-export function useCamera(videoRef: RefObject<HTMLVideoElement>, fallback = ''): Camera {
+export function useCamera(videoRef: RefObject<HTMLVideoElement | null>, fallback = ''): Camera {
   const streamRef = useRef<MediaStream | null>(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);

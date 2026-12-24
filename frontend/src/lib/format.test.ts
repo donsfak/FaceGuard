@@ -36,5 +36,13 @@ describe('utilitaires', () => {
     expect(safeNext('/\\site-pirate.com')).toBe('/');
     expect(safeNext('https://site-pirate.com')).toBe('/');
     expect(safeNext(null)).toBe('/');
+    // Caractères que le navigateur supprime ou convertit avant d'analyser l'adresse.
+    expect(safeNext('/\t/site-pirate.com')).toBe('/');
+    expect(safeNext('/\n/site-pirate.com')).toBe('/');
+    expect(safeNext('/\r\n/site-pirate.com')).toBe('/');
+    expect(safeNext('/\\\\site-pirate.com')).toBe('/');
+    expect(safeNext('/%2F%2Fsite-pirate.com')).toBe('/%2F%2Fsite-pirate.com');   // reste un chemin local
+    expect(safeNext('/people?q=a#top')).toBe('/people?q=a#top');
+    expect(safeNext('')).toBe('/');
   });
 });

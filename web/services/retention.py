@@ -5,7 +5,7 @@ une fois par jour. Durées dans core/config.py (0 = conservation sans limite).""
 from __future__ import annotations
 
 import threading
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from core import config
 from core.store import LocalStore
@@ -25,7 +25,7 @@ class RetentionService:
 
     def purge(self, now: datetime | None = None) -> dict:
         """Une passe de nettoyage. Retourne ce qui a été effacé (pour les logs et les tests)."""
-        now = now or datetime.now(timezone.utc)
+        now = now or datetime.now(UTC)
         report = {"attendance": 0, "audit": 0, "supabase_ok": True}
         if self.attendance_days > 0:
             report["attendance"], report["supabase_ok"] = self.repo.purge_before(

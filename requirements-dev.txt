@@ -1,13 +1,15 @@
-# Outils de développement et dépendances des tests.
+# Outils de développement et dépendances des tests (CI : Python 3.12).
 # Volontairement SANS insightface ni supabase : les tests utilisent un faux
-# détecteur et le CSV local, la CI n'a donc rien à compiler.
-fastapi>=0.110
-python-multipart>=0.0.9
-python-dotenv>=1.0
-itsdangerous>=2.1
-opencv-python-headless>=4.8
-faiss-cpu>=1.7.4
-numpy>=1.24
-ruff>=0.6
-pytest>=8
-httpx>=0.27                 # requis par fastapi.testclient
+# détecteur et une base locale temporaire, la CI n'a donc rien à compiler.
+# Versions figées : mêmes versions que web/requirements.lock pour les paquets communs.
+fastapi==0.168.4
+python-multipart==0.0.37
+python-dotenv==1.2.4
+itsdangerous==2.2.0
+opencv-python-headless==5.1.0.95
+faiss-cpu==1.16.1
+numpy==2.5.5
+httpx==0.28.1                # requis par fastapi.testclient
+ruff==0.17.8
+pytest==9.2.0
+pip-audit==2.10.1

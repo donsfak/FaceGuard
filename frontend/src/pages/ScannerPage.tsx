@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { api, UNAUTHORIZED_EVENT } from '../api/client';
 import { SPOOF, UNKNOWN, type DetectMessage, type FaceResult } from '../api/types';
 import { Avatar } from '../components/Avatar';

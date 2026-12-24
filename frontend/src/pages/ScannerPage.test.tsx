@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter } from 'react-router';
 import ScannerPage from './ScannerPage';
 
 /** Faux WebSocket : compte les connexions ouvertes par la page. */
@@ -30,7 +30,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 function renderScanner() {
   render(
-    <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <MemoryRouter>
       <ScannerPage />
     </MemoryRouter>,
   );
@@ -52,7 +52,7 @@ it("basculer le miroir ou les points du visage ne rouvre pas le WebSocket", asyn
 it("une connexion fermée en quittant la page ne se reconnecte pas", async () => {
   vi.useFakeTimers();
   render(
-    <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <MemoryRouter>
       <ScannerPage />
     </MemoryRouter>,
   ).unmount();

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { api, ApiError } from '../api/client';
 import type { PersonSummary } from '../api/types';
 import { Avatar } from '../components/Avatar';

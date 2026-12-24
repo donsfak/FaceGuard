@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router';
 import { AuthProvider } from '../hooks/useAuth';
 import LoginPage from './LoginPage';
 
@@ -16,7 +16,7 @@ it('affiche l’erreur puis redirige vers la page demandée', async () => {
   globalThis.fetch = fetchMock as unknown as typeof fetch;
 
   render(
-    <MemoryRouter initialEntries={['/login?next=/people']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <MemoryRouter initialEntries={['/login?next=/people']}>
       <AuthProvider>
         <Routes>
           <Route path="/login" element={<LoginPage />} />

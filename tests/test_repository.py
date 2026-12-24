@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import numpy as np
 from conftest import FakeSupabase, unit
@@ -55,7 +55,7 @@ def test_lecture_depuis_supabase(store):
     repo = Repository(store, sb)
     repo.record("Kadi", "VIVANT", 0.8)
     assert repo.recent()[1] == "Supabase"
-    assert len(repo.since(datetime(2000, 1, 1, tzinfo=timezone.utc))) == 1
+    assert len(repo.since(datetime(2000, 1, 1, tzinfo=UTC))) == 1
 
 
 def test_erreur_rls_n_est_pas_un_ancien_schema(store):

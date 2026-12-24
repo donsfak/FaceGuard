@@ -1,0 +1,30 @@
+# Mises à jour des dépendances : Dependabot ouvre une PR par semaine et par écosystème
+# quand une nouvelle version (ou un correctif de sécurité) existe. Rien n'est fusionné
+# automatiquement : la CI (tests + audits + image Docker) tourne sur chaque PR.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /web
+    schedule:
+      interval: weekly
+    groups:
+      python-web:
+        patterns: ["*"]
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      python-dev:
+        patterns: ["*"]
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+    groups:
+      interface:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

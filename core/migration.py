@@ -12,7 +12,7 @@ Les fichiers d'origine ne sont ni modifiés ni supprimés.
 from __future__ import annotations
 
 import csv
-from datetime import timezone
+from datetime import UTC
 from pathlib import Path
 
 import numpy as np
@@ -25,7 +25,7 @@ def to_utc_iso(value) -> str | None:
     """Horodatage ISO 8601 -> UTC « 2026-09-30T10:23:55+00:00 », le format de la base
     locale (les comparaisons de dates y sont des comparaisons de chaînes)."""
     dt = parse_timestamp(value)
-    return dt.astimezone(timezone.utc).isoformat(timespec="seconds") if dt else None
+    return dt.astimezone(UTC).isoformat(timespec="seconds") if dt else None
 
 
 def import_npz(store: LocalStore, npz_path: Path) -> dict[str, int]:

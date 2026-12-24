@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { api } from '../api/client';
 import type { Dashboard, LogEntry } from '../api/types';
 import { Avatar } from '../components/Avatar';

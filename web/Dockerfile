@@ -13,7 +13,7 @@ COPY frontend/ ./
 RUN npm run build
 
 # --- Étape 2 : serveur Python ----------------------------------------------------------
-FROM python:3.11-slim
+FROM python:3.12-slim
 
 # build-essential : compilation de l'extension C++ d'insightface
 # libgl1 / libglib2.0-0 : dépendances système d'OpenCV
@@ -22,8 +22,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY web/requirements.txt /app/web/requirements.txt
-RUN pip install --no-cache-dir -r /app/web/requirements.txt
+# Versions exactes de toutes les dépendances (fichier généré par
+# scripts/verrouiller_dependances.py et audité par la CI) : image reproductible.
+COPY web/requirements.lock /app/web/requirements.lock
+RUN pip install --no-cache-dir -r /app/web/requirements.lock
 
 # Pré-téléchargement des modèles buffalo_l dans l'image (sinon ~280 Mo au 1er démarrage)
 RUN python -c "from insightface.app import FaceAnalysis; FaceAnalysis(name='buffalo_l', allowed_modules=['detection','recognition'], providers=['CPUExecutionProvider'])"

@@ -4,6 +4,13 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Audit hebdomadaire : une faille publiée après le dernier commit est signalée quand même.
+  schedule:
+    - cron: "0 6 * * 1"
+
+# Moindre privilège : la CI lit le dépôt, elle n'écrit rien.
+permissions:
+  contents: read
 
 jobs:
   qualite:
@@ -12,14 +19,25 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
           cache: pip
           cache-dependency-path: requirements-dev.txt
+      - run: python -m pip install --upgrade pip
       - run: pip install -r requirements-dev.txt
       - name: Lint (ruff)
         run: ruff check .
       - name: Tests (pytest)
         run: pytest -q
+      # Failles connues (base PyPA / OSV) dans l'environnement des tests et dans
+      # TOUTES les dépendances de l'image web (web/requirements.lock).
+      # Exception documentée :
+      #   CVE-2026-137940 (pillow, ImageMath : division INT32_MIN / -1) — pas de
+      #   correctif publié ; pillow n'arrive que par les dépendances d'insightface et
+      #   FaceGuard n'utilise jamais ImageMath. À retirer dès qu'une version corrigée existe.
+      - name: Audit de sécurité (pip-audit)
+        run: |
+          pip-audit
+          pip-audit -r web/requirements.lock --no-deps --disable-pip --ignore-vuln CVE-2026-137940
 
   interface:
     runs-on: ubuntu-latest
@@ -40,3 +58,14 @@ jobs:
         run: npm test
       - name: Compilation (Vite)
         run: npm run build
+      # Toutes les dépendances, outils de développement compris (le serveur de
+      # développement de Vite est exposé au navigateur).
+      - name: Audit de sécurité (npm audit)
+        run: npm audit --audit-level=moderate
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Construction de l'image Docker (sans publication)
+        run: docker build -t faceguard -f web/Dockerfile .

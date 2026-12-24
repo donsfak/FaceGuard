@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from core.attendance import AttendanceGate, compute_stats, day_start_utc, parse_timestamp
@@ -16,7 +16,7 @@ def test_une_personne_est_pointee_une_fois_par_fenetre():
 def test_fenetre_conservee_apres_redemarrage(store):
     # Bug constaté en conditions réelles : pointé à 22:10, serveur redémarré,
     # pointé de nouveau à 22:16 malgré la fenêtre de 30 min.
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     store.add_attendance("falibeta", "VIVANT", 0.67, person_id=None,
                          timestamp=(now - timedelta(minutes=6)).isoformat(timespec="seconds"))
     store.add_attendance("kadi", "VIVANT", 0.8, timestamp=(now - timedelta(minutes=45)).isoformat(timespec="seconds"))
@@ -37,14 +37,14 @@ def test_une_fraude_ne_cree_qu_une_alerte_par_piste():
 
 def test_debut_de_journee_dans_le_fuseau_configure():
     # 23h30 UTC le 20 = 00h30 le 21 à Paris : la journée parisienne a commencé à 23h UTC.
-    now = datetime(2026, 12, 20, 23, 30, tzinfo=timezone.utc)
-    assert day_start_utc(ZoneInfo("Europe/Paris"), now) == datetime(2026, 12, 20, 23, 0, tzinfo=timezone.utc)
-    assert day_start_utc(ZoneInfo("Africa/Abidjan"), now) == datetime(2026, 12, 20, 0, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 20, 23, 30, tzinfo=UTC)
+    assert day_start_utc(ZoneInfo("Europe/Paris"), now) == datetime(2026, 12, 20, 23, 0, tzinfo=UTC)
+    assert day_start_utc(ZoneInfo("Africa/Abidjan"), now) == datetime(2026, 12, 20, 0, 0, tzinfo=UTC)
 
 
 def test_horodatage_sans_fuseau_lu_en_heure_locale():
     assert parse_timestamp("2026-09-30T10:23:55").tzinfo is not None
-    assert parse_timestamp("2026-09-30T10:23:55+00:00") == datetime(2026, 9, 30, 10, 23, 55, tzinfo=timezone.utc)
+    assert parse_timestamp("2026-09-30T10:23:55+00:00") == datetime(2026, 9, 30, 10, 23, 55, tzinfo=UTC)
     assert parse_timestamp("pas une date") is None
     assert parse_timestamp(None) is None
 

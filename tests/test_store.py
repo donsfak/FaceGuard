@@ -2,7 +2,7 @@ import os
 import sqlite3
 import stat
 import threading
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import numpy as np
 import pytest
@@ -105,7 +105,7 @@ def test_schema_contraintes(store):
 
 
 def test_purge_des_pointages_anciens(store):
-    now = datetime(2026, 12, 24, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 24, 12, 0, tzinfo=UTC)
     store.add_attendance("vieux", "VIVANT", 0.9, timestamp=(now - timedelta(days=91)).isoformat(timespec="seconds"))
     store.add_attendance("non envoyé", "VIVANT", 0.9, timestamp=(now - timedelta(days=95)).isoformat(timespec="seconds"))
     store.add_attendance("récent", "VIVANT", 0.9, timestamp=(now - timedelta(days=89)).isoformat(timespec="seconds"))
@@ -120,7 +120,7 @@ def test_journal_d_audit(store):
     entries = store.recent_audit()
     assert [e["action"] for e in entries] == ["login_failed", "rename"]          # plus récent d'abord
     assert entries[1]["detail"] == "a -> b" and entries[1]["actor"] == "admin"
-    assert store.purge_audit_before(datetime.now(timezone.utc) + timedelta(seconds=5)) == 2
+    assert store.purge_audit_before(datetime.now(UTC) + timedelta(seconds=5)) == 2
     assert store.recent_audit() == []
 
 

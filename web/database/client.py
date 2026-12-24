@@ -12,8 +12,9 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-# Le .env est cherché à côté de ce projet web, quel que soit le dossier de lancement.
-load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+# Le .env est cherché à côté de ce projet web (ou dans FACEGUARD_ENV_FILE),
+# quel que soit le dossier de lancement.
+load_dotenv(os.getenv("FACEGUARD_ENV_FILE") or Path(__file__).resolve().parent.parent / ".env")
 
 SUPABASE_URL = os.getenv("SUPABASE_URL")
 SUPABASE_KEY = os.getenv("SUPABASE_KEY")

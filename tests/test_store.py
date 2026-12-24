@@ -1,5 +1,8 @@
+import os
 import sqlite3
+import stat
 import threading
+from datetime import datetime, timedelta, timezone
 
 import numpy as np
 import pytest
@@ -99,3 +102,38 @@ def test_sauvegarde(store, tmp_path):
 def test_schema_contraintes(store):
     with pytest.raises(sqlite3.IntegrityError):    # clé étrangère active
         store._conn.execute("INSERT INTO embeddings (person_id, vector, source, created_at) VALUES ('x', x'00', 't', 't')")
+
+
+def test_purge_des_pointages_anciens(store):
+    now = datetime(2026, 12, 24, 12, 0, tzinfo=timezone.utc)
+    store.add_attendance("vieux", "VIVANT", 0.9, timestamp=(now - timedelta(days=91)).isoformat(timespec="seconds"))
+    store.add_attendance("non envoyé", "VIVANT", 0.9, timestamp=(now - timedelta(days=95)).isoformat(timespec="seconds"))
+    store.add_attendance("récent", "VIVANT", 0.9, timestamp=(now - timedelta(days=89)).isoformat(timespec="seconds"))
+    assert store.purge_attendance_before(now - timedelta(days=90)) == 2
+    assert [r["user_name"] for r in store.recent_attendance()] == ["récent"]
+    assert [r["user_name"] for r in store.unsynced_attendance()] == ["récent"]
+
+
+def test_journal_d_audit(store):
+    store.add_audit("admin", "rename", ip="127.0.0.1", target_id="p1", detail="a -> b")
+    store.add_audit("?", "login_failed", ip="10.0.0.2")
+    entries = store.recent_audit()
+    assert [e["action"] for e in entries] == ["login_failed", "rename"]          # plus récent d'abord
+    assert entries[1]["detail"] == "a -> b" and entries[1]["actor"] == "admin"
+    assert store.purge_audit_before(datetime.now(timezone.utc) + timedelta(seconds=5)) == 2
+    assert store.recent_audit() == []
+
+
+def test_fichier_reserve_au_proprietaire_et_effacement_reel(tmp_path):
+    path = tmp_path / "base.sqlite3"
+    s = LocalStore(path)
+    try:
+        assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+        assert s._query("PRAGMA secure_delete")[0][0] == 1
+        marker = np.full(512, 0.0625, dtype=np.float32)            # motif d'octets facile à retrouver
+        p = s.add_embeddings("Effacée", [marker], source="test")
+        s.delete_person(p.id)
+    finally:
+        s.close()
+    # secure_delete : l'embedding supprimé ne traîne plus dans les pages libres du fichier.
+    assert marker.tobytes()[:64] not in path.read_bytes()

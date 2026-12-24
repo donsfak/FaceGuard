@@ -112,6 +112,10 @@ class _FakeQuery:
     def gte(self, *_):
         return self
 
+    def lt(self, col, val):
+        self.filters.append((col, ("<", val)))
+        return self
+
     def order(self, *_, **__):
         return self
 
@@ -132,4 +136,7 @@ class _FakeQuery:
             return type("R", (), {"data": list(self.db.tables["persons"].values())})()
         if self.op == "insert":
             self.db.tables["attendance_logs"].extend(self.payload)
+        elif self.op == "delete":
+            for col, (_, val) in self.filters:
+                self.db.tables["attendance_logs"] = [r for r in self.db.tables["attendance_logs"] if r[col] >= val]
         return type("R", (), {"data": list(reversed(self.db.tables["attendance_logs"]))})()

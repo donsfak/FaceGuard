@@ -104,6 +104,20 @@ class Repository:
                 self._fail(exc)
 
     # --------------------------------------------------------- pointages
+    def purge_before(self, cutoff: datetime) -> tuple[int, bool]:
+        """Durée de conservation : efface les pointages antérieurs à `cutoff`, en local
+        puis dans Supabase. Retourne (nombre effacé en local, Supabase à jour ?)."""
+        local = self.store.purge_attendance_before(cutoff)
+        if self.client is None:
+            return local, True
+        try:
+            (self.client.table("attendance_logs").delete()
+             .lt("timestamp", cutoff.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")).execute())
+        except Exception as exc:
+            self._fail(exc)
+            return local, False
+        return local, True
+
     def record(self, user_name: str, liveness_status: str, confidence_score: float,
                person_id: str | None = None) -> dict:
         """Enregistre un pointage localement puis tente de l'envoyer à Supabase."""

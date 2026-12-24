@@ -73,6 +73,13 @@ ATTENDANCE_WINDOW_MINUTES = float(os.getenv("FACE_ATTENDANCE_WINDOW_MINUTES", "3
 # (ex. "Africa/Abidjan"). Vide = fuseau du serveur.
 TIMEZONE = os.getenv("FACE_TIMEZONE", "")
 
+# --- Conservation des données personnelles (RGPD) ----------------------------
+# Les pointages (nom, heure) sont effacés après ce nombre de jours, en local et
+# dans Supabase. 0 = conservés sans limite.
+ATTENDANCE_RETENTION_DAYS = float(os.getenv("FACE_ATTENDANCE_RETENTION_DAYS", "90"))
+# Journal des actions de l'administrateur (qui a enrôlé, renommé, retiré qui).
+AUDIT_RETENTION_DAYS = float(os.getenv("FACE_AUDIT_RETENTION_DAYS", "365"))
+
 IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png")
 
 UNKNOWN_LABEL = "Inconnu"

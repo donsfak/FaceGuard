@@ -232,10 +232,11 @@ contrat dans [`frontend/src/api/types.ts`](frontend/src/api/types.ts).
 | GET | `/api/people` | connecté | personnes connues et dernier passage |
 | GET | `/api/people/{id}/photo` | connecté | miniature du visage |
 | POST | `/api/people/{id}/rename` | admin | renomme `{name}` |
-| DELETE | `/api/people/{id}` | admin | retire la personne (photos archivées) |
+| DELETE | `/api/people/{id}` | admin | retire la personne : photos et embeddings effacés définitivement |
 | POST | `/api/check-face` | admin | contrôle qualité d'une image |
 | POST | `/api/enrollments` | admin | enrôlement (8 à 10 photos) |
 | GET | `/api/logs` | connecté | pointages et statistiques du jour |
+| GET | `/api/audit` | admin | journal des actions (connexions, enrôlements, renommages, retraits) |
 | WS | `/ws/detect` | connecté | flux de reconnaissance du scanner |
 | GET | `/health` | public | état du serveur (détails si connecté) |
 
@@ -280,12 +281,51 @@ Autres scripts : `scripts/diagnostic_supabase.py` (vérifie la configuration Sup
 |---|---|---|
 | Personnes (identifiant + nom) | base locale **et** Supabase | le nom peut changer sans perdre l'historique |
 | Embeddings de visage, miniatures | base locale uniquement (`models/faceguard.sqlite3`) | données biométriques (RGPD art. 9) : **jamais envoyées dans le cloud** |
-| Photos d'enrôlement | `dataset/<nom>/` (archivées dans `dataset_archive/` au retrait) | ré-encodage complet possible |
+| Photos d'enrôlement | `dataset/<nom>/` | ré-encodage complet possible |
 | Pointages et alertes | base locale, puis Supabase | une coupure réseau ne perd rien : les pointages en attente sont renvoyés toutes les 30 s |
+| Journal d'audit | base locale uniquement | qui (rôle, adresse IP) a enrôlé, renommé, retiré qui, et les connexions |
 
 Ces données ne sont jamais versionnées (`.gitignore`) ni copiées dans l'image Docker. Le
-consentement de chaque personne est demandé à l'enrôlement, et l'administrateur peut la
-retirer à tout moment (page **Personnes**).
+consentement de chaque personne est demandé à l'enrôlement.
+
+**Droit à l'effacement** : l'administrateur peut retirer une personne à tout moment (page
+**Personnes**). Ses embeddings, sa miniature et ses photos sont **effacés définitivement**
+(la base locale utilise `secure_delete` : les octets supprimés ne restent pas dans le
+fichier). Ses pointages restent visibles, sans lien vers elle, jusqu'à la fin de leur durée
+de conservation. Attention : la copie `models/faceguard.sqlite3.bak` créée par
+`src/02_encode_faces.py` garde l'état d'avant le ré-encodage, à supprimer si besoin.
+
+**Durée de conservation** : les pointages sont effacés après **90 jours**, en local et dans
+Supabase, et le journal d'audit après 365 jours (au démarrage du serveur puis chaque jour).
+
+```
+FACE_ATTENDANCE_RETENTION_DAYS=90     # 0 = conserver sans limite
+FACE_AUDIT_RETENTION_DAYS=365
+```
+
+### Protéger les données sur la machine
+
+Embeddings, photos et `web/.env` (clé Supabase `service_role`, mots de passe) ne doivent
+être lisibles que par le compte qui fait tourner le serveur. Le serveur rend la base locale
+privée (droits `600`) et crée les dossiers de photos en `700`, mais **un disque NTFS ou FAT
+monté pour tous les comptes ignore ces droits** : tout y est lisible par tous. Le serveur
+le signale au démarrage (`[SÉCURITÉ] Lisible(s) par tous...`).
+
+Dans ce cas, ranger les données sur une partition Linux (ext4), dans un dossier privé :
+
+```bash
+mkdir -p ~/.local/share/faceguard && chmod 700 ~/.local/share/faceguard
+mv models/faceguard.sqlite3 dataset ~/.local/share/faceguard/
+mv web/.env ~/.local/share/faceguard/faceguard.env && chmod 600 ~/.local/share/faceguard/faceguard.env
+```
+
+puis, avant de lancer le serveur ou les scripts (par exemple dans `~/.bashrc`) :
+
+```bash
+export FACEGUARD_ENV_FILE=~/.local/share/faceguard/faceguard.env
+export FACE_LOCAL_DB_PATH=~/.local/share/faceguard/faceguard.sqlite3
+export FACE_DATASET_DIR=~/.local/share/faceguard/dataset
+```
 
 **Ancienne base** : sur une base locale neuve, l'ancien fichier `models/encodings_arcface.npz`
 et le journal `docs/recognition_log.csv` sont importés automatiquement, une seule fois
@@ -363,7 +403,8 @@ web/                    API FastAPI ; sert web/spa/ (interface compilée)
   auth.py               session, rôles admin / lecteur, CSRF, limitation des essais
   headers.py            en-têtes de sécurité HTTP (CSP, anti-clickjacking, cache)
   routers/              routes par domaine : session, people, enrollment, attendance, system
-  services/             règles métier sans FastAPI : enrôlement, personnes, tableau de bord
+  services/             règles métier sans FastAPI : enrôlement, personnes, tableau de bord,
+                        durée de conservation, journal d'audit
   engine/stream.py      WebSocket du scanner
   database/             synchronisation Supabase (avec file d'attente locale)
 frontend/               interface React + TypeScript (Vite)

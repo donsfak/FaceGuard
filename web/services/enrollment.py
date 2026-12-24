@@ -201,8 +201,10 @@ class EnrollmentService:
 
         # Les photos sont aussi rangées dans dataset/<nom>/ : un ré-encodage complet
         # (src/02_encode_faces.py) conservera donc les personnes enrôlées via le web.
+        # Dossiers réservés au compte du serveur (0700) quand le disque gère les droits Unix.
+        config.DATASET_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
         person_folder = config.DATASET_DIR / clean_name
-        person_folder.mkdir(parents=True, exist_ok=True)
+        person_folder.mkdir(mode=0o700, exist_ok=True)
         stamp = time.strftime("%Y%m%d_%H%M%S")
         for i, (img, src) in enumerate(kept):
             cv2.imwrite(str(person_folder / f"{clean_name}_{src}_{stamp}_{i}.jpg"), img)

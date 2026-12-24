@@ -36,8 +36,10 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import HTTPConnection
 
-# Même .env que la base de données (web/.env), quel que soit le dossier de lancement.
-load_dotenv(Path(__file__).resolve().parent / ".env")
+# Même .env que la base de données, quel que soit le dossier de lancement : web/.env,
+# ou le fichier indiqué par FACEGUARD_ENV_FILE (secrets rangés hors du dépôt).
+ENV_FILE = Path(os.getenv("FACEGUARD_ENV_FILE") or Path(__file__).resolve().parent / ".env")
+load_dotenv(ENV_FILE)
 
 SESSION_KEY = "operator"
 SESSION_ID_KEY = "sid"

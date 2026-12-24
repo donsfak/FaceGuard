@@ -156,8 +156,9 @@ export default function PeoplePage() {
       <Modal open={!!toDelete} onClose={() => setToDelete(null)} labelledBy="delete-title">
         <div className="modal-body">
           <h2 id="delete-title">Retirer {toDelete?.name} ?</h2>
-          <p className="muted">Cette personne ne sera plus reconnue par le scanner. Ses photos sont conservées dans{' '}
-            <span className="mono">dataset_archive/</span> et son historique de pointages reste visible.</p>
+          <p className="muted">Cette personne ne sera plus reconnue par le scanner. Ses photos et ses empreintes de
+            visage sont <strong>effacées définitivement</strong> ; son historique de pointages reste visible jusqu'à
+            la fin de leur durée de conservation.</p>
         </div>
         <div className="modal-actions">
           <button type="button" className="btn btn-secondary" onClick={() => setToDelete(null)}>Annuler</button>

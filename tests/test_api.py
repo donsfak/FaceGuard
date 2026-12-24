@@ -432,3 +432,38 @@ def test_limitation_des_essais_garde_une_memoire_bornee(monkeypatch):
     throttle._failures = {f"10.0.{i // 256}.{i % 256}": [0.0] for i in range(10_001)}
     throttle.record_failure("192.168.1.1")
     assert len(throttle._failures) == 1
+
+
+def test_journal_d_audit_des_actions_admin(client, store):
+    login(client, "faux")
+    login(client)
+    alice = store.find_by_name("alice").id
+    bob = store.find_by_name("bob").id
+    client.post(f"/api/people/{alice}/rename", json={"name": "Alice K"}, headers=ORIGIN)
+    client.delete(f"/api/people/{bob}", headers=ORIGIN)
+    entries = client.get("/api/audit").json()
+    assert [e["action"] for e in entries] == ["delete", "rename", "login", "login_failed"]
+    assert entries[0]["target_id"] == bob and entries[0]["detail"] == "bob" and entries[0]["actor"] == "admin"
+    assert entries[1]["detail"] == "alice -> Alice K"
+    assert entries[3]["actor"] == "?" and entries[3]["ip"]
+    client.delete("/api/session", headers=ORIGIN)
+    assert store.recent_audit(1)[0]["action"] == "logout"
+
+
+def test_journal_d_audit_reserve_a_l_admin(client):
+    assert client.get("/api/audit").status_code == 401
+    login(client, VIEWER)
+    assert client.get("/api/audit").status_code == 403
+
+
+def test_avertissement_fichiers_lisibles_par_tous(tmp_path, capsys):
+    import app as web_app
+
+    secret = tmp_path / "secret.env"
+    secret.write_text("x")
+    secret.chmod(0o600)
+    web_app._warn_exposed_files([secret, tmp_path / "absent"])
+    assert capsys.readouterr().out == ""
+    secret.chmod(0o644)
+    web_app._warn_exposed_files([secret])
+    assert "Lisible(s) par tous" in capsys.readouterr().out

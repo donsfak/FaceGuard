@@ -18,10 +18,17 @@ Tables :
   embeddings  id, person_id -> persons, vector (512 float32), source, created_at
   attendance  pointages ; `synced` = 0 tant qu'ils n'ont pas été envoyés à
               Supabase (file d'attente en cas de coupure réseau)
+  audit_log   actions de l'administrateur (enrôlement, renommage, retrait, connexions)
+
+Protection du fichier : lisible par son seul propriétaire (0600, si le système de
+fichiers le permet) et `secure_delete` : une personne retirée est vraiment effacée
+du fichier (sans lui, SQLite laisse les octets supprimés dans les pages libres).
 """
 
 from __future__ import annotations
 
+import contextlib
+import os
 import shutil
 import sqlite3
 import threading
@@ -69,6 +76,16 @@ CREATE TABLE IF NOT EXISTS meta (
     value  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS attendance_unsynced_idx ON attendance(synced) WHERE synced = 0;
+CREATE TABLE IF NOT EXISTS audit_log (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    timestamp  TEXT NOT NULL,
+    actor      TEXT NOT NULL,      -- rôle de la session (admin, viewer) ou « ? »
+    ip         TEXT,
+    action     TEXT NOT NULL,      -- login, login_failed, logout, enroll, rename, delete
+    target_id  TEXT,               -- identifiant de la personne concernée
+    detail     TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS audit_log_timestamp_idx ON audit_log(timestamp);
 """
 
 
@@ -94,6 +111,11 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def _utc_iso(moment: datetime) -> str:
+    """Même format que les horodatages enregistrés (comparaison de chaînes fiable)."""
+    return moment.astimezone(timezone.utc).isoformat(timespec="seconds")
+
+
 def _to_blob(vector: np.ndarray) -> bytes:
     return np.asarray(vector, dtype=np.float32).reshape(EMBEDDING_DIM).tobytes()
 
@@ -113,7 +135,12 @@ class LocalStore:
         with self._lock:
             self._conn.execute("PRAGMA foreign_keys = ON")
             self._conn.execute("PRAGMA busy_timeout = 5000")
+            self._conn.execute("PRAGMA secure_delete = ON")
             self._conn.executescript(SCHEMA)
+        if str(path) != ":memory:":
+            # Sans effet (et sans erreur) sur un système de fichiers sans droits Unix (NTFS, FAT...).
+            with contextlib.suppress(OSError):
+                os.chmod(self.path, 0o600)
 
     # ------------------------------------------------------------- outils
     def _transaction(self):
@@ -308,8 +335,30 @@ class LocalStore:
 
     def attendance_since(self, start: datetime, limit: int = 5000) -> list[dict]:
         rows = self._query("SELECT * FROM attendance WHERE timestamp >= ? ORDER BY timestamp DESC, id DESC LIMIT ?",
-                           (start.astimezone(timezone.utc).isoformat(timespec="seconds"), limit))
+                           (_utc_iso(start), limit))
         return [dict(r) for r in rows]
+
+    def purge_attendance_before(self, cutoff: datetime) -> int:
+        """Efface les pointages antérieurs à `cutoff` (envoyés à Supabase ou non :
+        passé la durée de conservation, ils n'ont plus à exister nulle part)."""
+        with self._lock:
+            return self._conn.execute("DELETE FROM attendance WHERE timestamp < ?", (_utc_iso(cutoff),)).rowcount
+
+    # ------------------------------------------------------ journal d'audit
+    def add_audit(self, actor: str, action: str, ip: str | None = None, target_id: str | None = None,
+                  detail: str = "") -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO audit_log (timestamp, actor, ip, action, target_id, detail) VALUES (?, ?, ?, ?, ?, ?)",
+                (utc_now(), actor, ip, action, target_id, detail))
+
+    def recent_audit(self, limit: int = 200) -> list[dict]:
+        rows = self._query("SELECT * FROM audit_log ORDER BY id DESC LIMIT ?", (limit,))
+        return [dict(r) for r in rows]
+
+    def purge_audit_before(self, cutoff: datetime) -> int:
+        with self._lock:
+            return self._conn.execute("DELETE FROM audit_log WHERE timestamp < ?", (_utc_iso(cutoff),)).rowcount
 
 
 def backup_before_rebuild(store: LocalStore) -> Path | None:

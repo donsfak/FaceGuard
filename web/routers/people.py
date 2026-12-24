@@ -4,7 +4,8 @@ from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel
 
 import auth
-from deps import get_dashboard, get_people
+from deps import get_audit, get_dashboard, get_people
+from services.audit import AuditLog
 from services.dashboard import DashboardService
 from services.people import PeopleService
 
@@ -27,10 +28,16 @@ def person_photo(person_id: str, people: PeopleService = Depends(get_people)):
 
 
 @router.post("/{person_id}/rename", dependencies=[Depends(auth.require_admin)])
-def rename_person(person_id: str, body: RenameBody, people: PeopleService = Depends(get_people)):
-    return people.rename(person_id, body.name)
+def rename_person(person_id: str, body: RenameBody, people: PeopleService = Depends(get_people),
+                  audit: AuditLog = Depends(get_audit)):
+    old_name = people.get(person_id).display_name
+    result = people.rename(person_id, body.name)
+    audit.log("rename", person_id, f"{old_name} -> {result['name']}")
+    return result
 
 
 @router.delete("/{person_id}", dependencies=[Depends(auth.require_admin)])
-def delete_person(person_id: str, people: PeopleService = Depends(get_people)):
-    return people.delete(person_id)
+def delete_person(person_id: str, people: PeopleService = Depends(get_people), audit: AuditLog = Depends(get_audit)):
+    result = people.delete(person_id)
+    audit.log("delete", person_id, result["name"])
+    return result

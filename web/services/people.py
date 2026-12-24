@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-import time
+import shutil
 from pathlib import Path
 
 import cv2
@@ -41,17 +41,18 @@ class PeopleService:
                 for p in self.store.list_persons()]
 
     def delete(self, person_id: str) -> dict:
+        """Droit à l'effacement : embeddings, miniature et photos sont effacés
+        définitivement. Les pointages restent (sans lien vers la personne) jusqu'à
+        la fin de leur durée de conservation (config.ATTENDANCE_RETENTION_DAYS)."""
         person = self.get(person_id)
         name = person.display_name
         self.engine.remove_person(person_id)
         self.repo.delete_person(person_id)
-        # On archive le dossier photo plutôt que de le supprimer.
-        src = person_dir(name)
-        if src is not None and src.is_dir():
-            archive = config.ROOT_DIR / "dataset_archive"
-            archive.mkdir(exist_ok=True)
-            src.rename(archive / f"{name}_{time.strftime('%Y%m%d_%H%M%S')}")
-        return {"status": "success", "message": f"{name} a été retiré(e) de la base."}
+        photos = person_dir(name)
+        if photos is not None and photos.is_dir():
+            shutil.rmtree(photos)
+        return {"status": "success", "name": name,
+                "message": f"{name} a été retiré(e) : ses photos et empreintes de visage sont effacées."}
 
     def rename(self, person_id: str, raw_name: str) -> dict:
         """Son identifiant ne change pas : embeddings, miniature et pointages passés suivent."""
@@ -66,7 +67,7 @@ class PeopleService:
         # échouer le renommage du dossier après coup et laisserait base et disque incohérents.
         if (new_dir is not None and new_dir.exists() and old_dir is not None
                 and not (old_dir.exists() and os.path.samefile(old_dir, new_dir))):
-            raise Conflict(f"Le dossier dataset/{new_name}/ existe déjà : renommez-le ou archivez-le d'abord.")
+            raise Conflict(f"Le dossier dataset/{new_name}/ existe déjà : renommez-le ou déplacez-le d'abord.")
         try:
             renamed = self.engine.rename_person(person_id, new_name)
         except NameTaken as exc:

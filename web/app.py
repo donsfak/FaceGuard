@@ -26,10 +26,11 @@ API (JSON ; tout /api/* exige une session, sauf /api/session ; « admin » = rô
     GET    /api/people               personnes connues (+ dernier passage)
     GET    /api/people/{id}/photo    miniature du visage
     POST   /api/people/{id}/rename   admin — renomme {name} (embeddings et pointages suivent)
-    DELETE /api/people/{id}          admin — retire une personne (photos archivées)
+    DELETE /api/people/{id}          admin — retire une personne (photos et embeddings effacés)
     POST   /api/check-face           admin — contrôle qualité d'une image
     POST   /api/enrollments          admin — enrôlement : 8 à 10 photos
     GET    /api/logs                 pointages + statistiques du jour
+    GET    /api/audit                admin — journal des actions (connexions, enrôlements...)
     GET    /health                   état du moteur (public : statut seul)
     WS     /ws/detect                flux de reconnaissance (scanner)
     GET    /*                        application React (index.html)
@@ -64,6 +65,7 @@ from database.crud import Repository  # noqa: E402
 from engine.stream import gate as stream_gate  # noqa: E402
 from routers import attendance, enrollment, people, session, system  # noqa: E402
 from services.errors import ServiceError  # noqa: E402
+from services.retention import RetentionService  # noqa: E402
 
 
 def _startup_sync(repo: Repository, store: LocalStore):
@@ -76,9 +78,21 @@ def _startup_sync(repo: Repository, store: LocalStore):
         print(f"[DB] {sent} pointage(s) en attente envoyé(s) à Supabase.")
 
 
+def _warn_exposed_files(paths: list[Path]):
+    """Embeddings, photos et secrets ne doivent être lisibles que par le compte qui
+    fait tourner le serveur. Un disque NTFS/FAT monté pour tous (droits 777) ne le
+    permet pas : voir « Protéger les données » dans le README."""
+    exposed = [p for p in paths if p.exists() and p.stat().st_mode & 0o004]
+    if exposed:
+        print("[SÉCURITÉ] Lisible(s) par tous les comptes de la machine : "
+              + ", ".join(str(p) for p in exposed)
+              + " -> voir « Protéger les données » dans le README.")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     store = LocalStore(config.LOCAL_DB_PATH)
+    _warn_exposed_files([config.LOCAL_DB_PATH, config.DATASET_DIR, auth.ENV_FILE])
     migrate_if_needed(store, config.ENCODINGS_PATH, config.RECOGNITION_LOG)
     # Le moteur (≈ 300 Mo de modèles) est chargé une seule fois au démarrage.
     app.state.engine = FaceEngine(store)
@@ -89,8 +103,10 @@ async def lifespan(app: FastAPI):
               f"{config.ATTENDANCE_WINDOW_MINUTES:g} dernières minutes : pas de nouveau pointage avant la fin de la fenêtre.")
     threading.Thread(target=_startup_sync, args=(app.state.repo, store), daemon=True).start()
     stop_sync = app.state.repo.start_background_sync()
+    stop_retention = RetentionService(store, app.state.repo).start()
     yield
     stop_sync.set()
+    stop_retention.set()
     store.close()
 
 

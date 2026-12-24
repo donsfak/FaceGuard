@@ -29,7 +29,7 @@ jobs:
       - name: Tests (pytest)
         run: pytest -q
       # Failles connues (base PyPA / OSV) dans l'environnement des tests et dans
-      # TOUTES les dépendances de l'image web (web/requirements.lock).
+      # TOUTES les dépendances de l'image web (web/requirements-lock.txt).
       # Exception documentée :
       #   CVE-2026-137940 (pillow, ImageMath : division INT32_MIN / -1) — pas de
       #   correctif publié ; pillow n'arrive que par les dépendances d'insightface et
@@ -37,7 +37,7 @@ jobs:
       - name: Audit de sécurité (pip-audit)
         run: |
           pip-audit
-          pip-audit -r web/requirements.lock --no-deps --disable-pip --ignore-vuln CVE-2026-137940
+          pip-audit -r web/requirements-lock.txt --no-deps --disable-pip --ignore-vuln CVE-2026-137940
 
   interface:
     runs-on: ubuntu-latest

@@ -1,7 +1,7 @@
 # Plateforme web FastAPI (serveur sans écran -> OpenCV "headless")
 # Dépendances DIRECTES, avec leur version minimale. L'installation se fait avec
-# web/requirements.lock (versions exactes de tout, régénéré par
-# scripts/verrouiller_dependances.py) :  pip install -r web/requirements.lock
+# web/requirements-lock.txt (versions exactes de tout, régénéré par
+# scripts/verrouiller_dependances.py) :  pip install -r web/requirements-lock.txt
 fastapi>=0.110
 uvicorn[standard]>=0.29     # [standard] inclut le support WebSocket
 python-multipart>=0.0.9     # requis par FastAPI pour Form(...) / File(...) (enrôlement)

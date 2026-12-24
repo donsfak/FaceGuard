@@ -3,7 +3,7 @@
 #
 # NB : "cv2" n'est PAS un paquet pip (c'était l'erreur qui faisait échouer
 # l'installation) ; OpenCV s'installe via opencv-python.
-# Versions figées (mêmes versions que web/requirements.lock) : une installation
+# Versions figées (mêmes versions que web/requirements-lock.txt) : une installation
 # donne toujours le même résultat, et une mise à jour est un choix explicite.
 opencv-python==5.1.0.95     # capture webcam + fenêtres d'affichage (cv2.imshow)
 insightface==2.2            # SCRFD (détection) + ArcFace (embeddings 512-D)
@@ -12,4 +12,4 @@ faiss-cpu==1.16.1           # recherche des plus proches voisins
 numpy==2.5.5
 matplotlib==3.11.2          # graphiques de src/04_evaluate.py
 
-# Pour la plateforme web : pip install -r web/requirements.lock
+# Pour la plateforme web : pip install -r web/requirements-lock.txt

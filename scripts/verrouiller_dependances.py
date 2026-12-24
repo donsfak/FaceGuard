@@ -1,5 +1,5 @@
 """
-Régénère web/requirements.lock : versions exactes de toutes les dépendances de la
+Régénère web/requirements-lock.txt : versions exactes de toutes les dépendances de la
 plateforme web (directes et indirectes), pour une image Docker reproductible et un
 audit de sécurité complet dans la CI (pip-audit).
 
@@ -18,7 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 REQUIREMENTS = ROOT / "web" / "requirements.txt"
-LOCK = ROOT / "web" / "requirements.lock"
+LOCK = ROOT / "web" / "requirements-lock.txt"
 HEADER = """# Versions exactes de TOUTES les dépendances de la plateforme web (directes et
 # indirectes), utilisées par l'image Docker et auditées par la CI (pip-audit).
 # Fichier généré, ne pas modifier à la main. Après un changement de

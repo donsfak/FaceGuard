@@ -56,3 +56,13 @@ it('serveur en erreur : le journal est signalé indisponible', async () => {
   render(<AuditPage />);
   expect(await screen.findByText('Journal indisponible')).toBeInTheDocument();
 });
+
+it('signale les tentatives refusées pendant un blocage', async () => {
+  serve({ ok: true, status: 200, body: [
+    { id: 5, timestamp: NOW, actor: '?', ip: '10.0.0.9', action: 'login_blocked', target_id: null, detail: '' },
+  ] });
+  render(<AuditPage />);
+  const [, row] = (await screen.findAllByRole('row')) as [HTMLElement, HTMLElement];
+  expect(within(row).getByText('Connexion bloquée')).toHaveClass('badge-danger');
+  expect(within(row).getByText('Trop de tentatives : mot de passe non vérifié')).toBeInTheDocument();
+});

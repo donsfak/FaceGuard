@@ -13,6 +13,7 @@ interface ActionInfo { label: string; badge: string; icon: IconName; fallback: s
 const ACTIONS: Record<AuditEntry['action'], ActionInfo> = {
   login: { label: 'Connexion', badge: '', icon: 'lock', fallback: 'Connexion réussie', group: 'session' },
   login_failed: { label: 'Échec de connexion', badge: 'badge-danger', icon: 'alert', fallback: 'Mot de passe refusé', group: 'session' },
+  login_blocked: { label: 'Connexion bloquée', badge: 'badge-danger', icon: 'lock', fallback: 'Trop de tentatives : mot de passe non vérifié', group: 'session' },
   logout: { label: 'Déconnexion', badge: '', icon: 'logout', fallback: 'Session fermée', group: 'session' },
   enroll: { label: 'Enrôlement', badge: 'badge-ok', icon: 'user-plus', fallback: 'Personne enrôlée', group: 'people' },
   rename: { label: 'Renommage', badge: 'badge-info', icon: 'edit', fallback: 'Personne renommée', group: 'people' },

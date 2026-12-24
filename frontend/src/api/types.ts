@@ -54,7 +54,7 @@ export interface AuditEntry {
   /** rôle de la session au moment de l'action, « ? » si aucune (échec de connexion) */
   actor: Role | '?';
   ip: string | null;
-  action: 'login' | 'login_failed' | 'logout' | 'enroll' | 'rename' | 'delete';
+  action: 'login' | 'login_failed' | 'login_blocked' | 'logout' | 'enroll' | 'rename' | 'delete';
   target_id: string | null;
   detail: string;
 }

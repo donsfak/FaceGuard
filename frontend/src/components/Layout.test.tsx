@@ -15,14 +15,16 @@ function renderAs(role: 'admin' | 'viewer') {
   );
 }
 
-it("l'administrateur voit le menu Enrôler", async () => {
+it("l'administrateur voit les menus Enrôler et Journal", async () => {
   renderAs('admin');
   expect(await screen.findByRole('link', { name: /Enrôler/ })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: /Journal/ })).toBeInTheDocument();
 });
 
-it('le lecteur ne voit pas le menu Enrôler', async () => {
+it('le lecteur ne voit ni Enrôler ni Journal', async () => {
   renderAs('viewer');
   await waitFor(() => expect(screen.getByText(/Se déconnecter \(lecteur\)/)).toBeInTheDocument());
   expect(screen.queryByRole('link', { name: /Enrôler/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: /Journal/ })).not.toBeInTheDocument();
   expect(screen.getByRole('link', { name: /Tableau de bord/ })).toBeInTheDocument();
 });

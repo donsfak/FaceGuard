@@ -303,7 +303,7 @@ Autres scripts : `scripts/diagnostic_supabase.py` (vérifie la configuration Sup
 | Embeddings de visage, miniatures | base locale uniquement (`models/faceguard.sqlite3`) | données biométriques (RGPD art. 9) : **jamais envoyées dans le cloud** |
 | Photos d'enrôlement | `dataset/<nom>/` | ré-encodage complet possible |
 | Pointages et alertes | base locale, puis Supabase | une coupure réseau ne perd rien : les pointages en attente sont renvoyés toutes les 30 s |
-| Journal d'audit | base locale uniquement | qui (rôle, adresse IP) a enrôlé, renommé, retiré qui, et les connexions |
+| Journal d'audit | base locale uniquement | qui (rôle, adresse IP) a enrôlé, renommé, retiré qui, et les connexions ; page **Journal** (administrateur) |
 
 Ces données ne sont jamais versionnées (`.gitignore`) ni copiées dans l'image Docker. Le
 consentement de chaque personne est demandé à l'enrôlement.
@@ -446,7 +446,7 @@ web/                    API FastAPI ; sert web/spa/ (interface compilée)
   engine/stream.py      WebSocket du scanner
   database/             synchronisation Supabase (avec file d'attente locale)
 frontend/               interface React + TypeScript (Vite)
-  src/pages/            tableau de bord, scanner, enrôlement, personnes, connexion
+  src/pages/            tableau de bord, scanner, enrôlement, personnes, journal d'audit, connexion
   src/components/       mise en page, avatar, icônes, notifications
   src/hooks/            caméra, session et rôle, état du serveur
   src/lib/              dessin des visages, règle « tournez la tête », formatage

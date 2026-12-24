@@ -24,8 +24,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 # Versions exactes de toutes les dépendances (fichier généré par
 # scripts/verrouiller_dependances.py et audité par la CI) : image reproductible.
-COPY web/requirements.lock /app/web/requirements.lock
-RUN pip install --no-cache-dir -r /app/web/requirements.lock
+COPY web/requirements-lock.txt /app/web/requirements-lock.txt
+RUN pip install --no-cache-dir -r /app/web/requirements-lock.txt
 
 # Pré-téléchargement des modèles buffalo_l dans l'image (sinon ~280 Mo au 1er démarrage)
 RUN python -c "from insightface.app import FaceAnalysis; FaceAnalysis(name='buffalo_l', allowed_modules=['detection','recognition'], providers=['CPUExecutionProvider'])"

@@ -65,7 +65,7 @@ Prérequis : Python 3.12, Node.js 22 (pour compiler l'interface), une webcam.
 ```bash
 # 1. Dépendances Python (dans un environnement virtuel)
 python3 -m venv ~/.venvs/faceguard && source ~/.venvs/faceguard/bin/activate
-pip install -r web/requirements.lock      # versions exactes, auditées par la CI
+pip install -r web/requirements-lock.txt      # versions exactes, auditées par la CI
 
 # 2. Interface web (à recompiler après chaque modification de frontend/)
 cd frontend && npm ci && npm run build && cd ..
@@ -408,18 +408,20 @@ request, et chaque lundi pour l'audit.
 
 ### Dépendances et failles connues
 
-- **Versions figées** : `web/requirements.lock` donne la version exacte de chacune des
+- **Versions figées** : `web/requirements-lock.txt` donne la version exacte de chacune des
   dépendances de la plateforme web (directes et indirectes) ; l'image Docker l'utilise.
   Après une modification de `web/requirements.txt` : `python scripts/verrouiller_dependances.py`.
   Les scripts (`requirements.txt`), les tests (`requirements-dev.txt`) et l'interface
   (`frontend/package-lock.json`) sont figés eux aussi.
 - **Audit** : la CI échoue si une faille connue touche une dépendance (`pip-audit` sur
-  l'environnement des tests et sur `web/requirements.lock`, `npm audit` sur l'interface,
+  l'environnement des tests et sur `web/requirements-lock.txt`, `npm audit` sur l'interface,
   outils de développement compris). Exception documentée dans la CI : CVE-2026-137940
   (pillow, fonction `ImageMath` jamais utilisée par FaceGuard, sans correctif publié).
 - **Mises à jour** : Dependabot ([`.github/dependabot.yml`](.github/dependabot.yml)) propose
   chaque semaine une PR par écosystème (Python, interface, actions GitHub) ; rien n'est
-  fusionné sans passer la CI.
+  fusionné sans passer la CI. Côté plateforme web, il met à jour les versions exactes de
+  `web/requirements-lock.txt` (ce qu'installe l'image), sans toucher aux versions minimales
+  de `web/requirements.txt`. httpx reste en 0.28 : les paquets de supabase refusent la 0.29.
 
 ## Organisation du code
 

@@ -3,17 +3,33 @@
 # automatiquement : la CI (tests + audits + image Docker) tourne sur chaque PR.
 version: 2
 updates:
+  # Plateforme web : Dependabot met à jour les versions exactes de
+  # web/requirements-lock.txt (ce que l'image Docker installe). Les versions minimales
+  # de web/requirements.txt ne bougent que si une mise à jour les dépasse.
   - package-ecosystem: pip
     directory: /web
     schedule:
       interval: weekly
+    versioning-strategy: increase-if-necessary
+    ignore:
+      # Les paquets de supabase 2.34 exigent httpx < 0.29. À retirer dès qu'ils l'acceptent.
+      - dependency-name: httpx
+        versions: [">=0.29"]
     groups:
       python-web:
         patterns: ["*"]
+  # Scripts (requirements.txt) et tests (requirements-dev.txt) ; web/ est suivi au-dessus.
   - package-ecosystem: pip
     directory: /
+    exclude-paths:
+      - "web/**"
     schedule:
       interval: weekly
+    ignore:
+      # Même version que l'image (voir au-dessus) : les tests ne doivent pas utiliser
+      # un httpx que le serveur ne peut pas installer.
+      - dependency-name: httpx
+        versions: [">=0.29"]
     groups:
       python-dev:
         patterns: ["*"]

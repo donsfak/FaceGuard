@@ -9,7 +9,7 @@ itsdangerous==2.2.0
 opencv-python-headless==5.1.0.95
 faiss-cpu==1.16.1
 numpy==2.5.5
-httpx==0.28.1                # requis par fastapi.testclient
+httpx==0.29.0                # requis par fastapi.testclient
 ruff==0.17.8
 pytest==9.2.0
 pip-audit==2.10.1

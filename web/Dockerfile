@@ -7,7 +7,7 @@
 # --- Étape 1 : compilation de l'interface React (frontend/ -> web/spa/) ------------
 FROM node:22-slim AS frontend
 WORKDIR /app/frontend
-COPY frontend/package.json frontend/package-lock.json ./
+COPY frontend/package.json frontend/package-lock.json frontend/.npmrc ./
 RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build

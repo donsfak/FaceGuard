@@ -48,4 +48,5 @@ USER faceguard
 
 WORKDIR /app/web
 EXPOSE 8001
-CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8001"]
+# --ws-max-size : une image du scanner fait ~100 Ko ; au-delà de 3 Mo, la connexion est refusée.
+CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8001", "--ws-max-size", "3000000"]

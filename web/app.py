@@ -2,11 +2,12 @@
 Plateforme web FaceGuard (FastAPI) — point d'assemblage.
 
 Lancement (depuis le dossier web/) :
-    uvicorn app:app --host 127.0.0.1 --port 8001
+    uvicorn app:app --host 127.0.0.1 --port 8001 --ws-max-size 3000000
 
 Organisation :
     app.py        démarrage (moteur, base locale, Supabase), middlewares, routeurs
     auth.py       session, rôles (admin / lecteur), CSRF, limitation des essais
+    headers.py    en-têtes de sécurité HTTP (CSP, anti-clickjacking...)
     deps.py       accès au moteur, à la base et aux services (dépendances FastAPI)
     routers/      routes HTTP par domaine : session, people, enrollment, attendance, system
     services/     règles métier, indépendantes de FastAPI (testables seules)
@@ -32,6 +33,9 @@ API (JSON ; tout /api/* exige une session, sauf /api/session ; « admin » = rô
     GET    /health                   état du moteur (public : statut seul)
     WS     /ws/detect                flux de reconnaissance (scanner)
     GET    /*                        application React (index.html)
+
+La documentation interactive de l'API (/docs, /openapi.json) n'est servie que si
+FACEGUARD_API_DOCS=1 : publique, elle donnerait le plan de l'API à n'importe qui.
 """
 
 import os
@@ -50,6 +54,7 @@ from fastapi.staticfiles import StaticFiles  # noqa: E402
 from starlette.middleware.sessions import SessionMiddleware  # noqa: E402
 
 import auth  # noqa: E402
+import headers  # noqa: E402
 from core import config  # noqa: E402
 from core.engine import FaceEngine  # noqa: E402
 from core.migration import migrate_if_needed  # noqa: E402
@@ -89,12 +94,17 @@ async def lifespan(app: FastAPI):
     store.close()
 
 
-app = FastAPI(title="FaceGuard — Contrôle d'accès IA", lifespan=lifespan)
+API_DOCS = os.getenv("FACEGUARD_API_DOCS", "0") == "1"
+app = FastAPI(title="FaceGuard — Contrôle d'accès IA", lifespan=lifespan,
+              docs_url="/docs" if API_DOCS else None, redoc_url=None,
+              openapi_url="/openapi.json" if API_DOCS else None)
 # Ordre important : le dernier middleware ajouté s'exécute en premier. La session
-# doit donc être ajoutée APRÈS AuthMiddleware pour être lue par lui.
+# doit donc être ajoutée APRÈS AuthMiddleware pour être lue par lui ; les en-têtes
+# de sécurité en dernier, pour couvrir aussi les refus (401, 403).
 app.add_middleware(auth.AuthMiddleware)
 app.add_middleware(SessionMiddleware, secret_key=auth.SECRET_KEY, session_cookie="faceguard_session",
-                   max_age=12 * 3600, same_site="strict", https_only=auth.SECURE_COOKIES)
+                   max_age=auth.SESSION_MAX_AGE_S, same_site="strict", https_only=auth.SECURE_COOKIES)
+app.add_middleware(headers.SecurityHeadersMiddleware, hsts=auth.SECURE_COOKIES)
 
 
 @app.exception_handler(ServiceError)

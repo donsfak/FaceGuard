@@ -71,11 +71,12 @@ pip install -r web/requirements.txt
 cd frontend && npm ci && npm run build && cd ..
 
 # 3. Mot de passe administrateur (et, si besoin, Supabase : voir plus bas)
-echo "FACEGUARD_ADMIN_PASSWORD=un-mot-de-passe-long" >> web/.env
+#    (12 caractères minimum ; généré ici au hasard, à noter)
+echo "FACEGUARD_ADMIN_PASSWORD=$(python -c 'import secrets; print(secrets.token_urlsafe(16))')" >> web/.env
 echo "FACEGUARD_SECRET_KEY=$(python -c 'import secrets; print(secrets.token_urlsafe(32))')" >> web/.env
 
 # 4. Lancement
-cd web && uvicorn app:app --host 127.0.0.1 --port 8001
+cd web && uvicorn app:app --host 127.0.0.1 --port 8001 --ws-max-size 3000000
 ```
 
 Ouvrir http://127.0.0.1:8001, se connecter, enrôler une personne (page **Enrôler**), puis
@@ -165,21 +166,37 @@ Deux rôles, chacun avec son mot de passe dans `web/.env` :
 | **admin** | `FACEGUARD_ADMIN_PASSWORD` | tout : enrôler, renommer, retirer, consulter, scanner |
 | **lecteur** | `FACEGUARD_VIEWER_PASSWORD` (facultatif) | consulter et scanner : le poste de pointage |
 
-Sans mot de passe admin, un mot de passe temporaire est généré et affiché dans la console
-à chaque démarrage. Le rôle est vérifié par le serveur (403 sinon) ; l'interface masque en
+Un mot de passe doit faire **au moins 12 caractères**. Sans mot de passe admin valable
+(absent ou trop court), un mot de passe temporaire est généré et affiché dans la console à
+chaque démarrage ; un mot de passe lecteur trop court désactive le compte lecteur. Le rôle est vérifié par le serveur (403 sinon) ; l'interface masque en
 plus ce que le lecteur ne peut pas faire.
 
 ```
-FACEGUARD_ADMIN_PASSWORD=un-mot-de-passe-long
+FACEGUARD_ADMIN_PASSWORD=un-mot-de-passe-long     # 12 caractères minimum
 FACEGUARD_VIEWER_PASSWORD=un-autre-mot-de-passe    # facultatif : compte lecteur
-FACEGUARD_SECRET_KEY=une-longue-chaine-aleatoire   # garde les sessions valides après un redémarrage
-FACEGUARD_SECURE_COOKIES=1                         # uniquement derrière HTTPS
+FACEGUARD_SECRET_KEY=une-longue-chaine-aleatoire   # clé de signature du cookie de session
+FACEGUARD_SECURE_COOKIES=1                         # uniquement derrière HTTPS (+ en-tête HSTS)
+FACEGUARD_MAX_SCANNERS=4                           # scanners ouverts en même temps (défaut 4)
+FACEGUARD_API_DOCS=1                               # développement : sert /docs et /openapi.json
 ```
 
-**Sécurité** : la session est un cookie signé (HttpOnly, SameSite=Strict, 12 h). Les
-requêtes qui modifient des données doivent venir du site lui-même (protection CSRF par
-l'en-tête `Origin`), le WebSocket vérifie la session et l'origine, et 5 mots de passe
-faux en 5 minutes bloquent temporairement l'adresse IP.
+**Sécurité** :
+
+- **session** : cookie signé (HttpOnly, SameSite=Strict, 12 h) *et* enregistré côté
+  serveur. La déconnexion le révoque aussitôt (un cookie copié ne sert plus à rien, un
+  scanner ouvert est coupé) ; un redémarrage du serveur ferme toutes les sessions ;
+- **requêtes** : celles qui modifient des données doivent venir du site lui-même
+  (protection CSRF par l'en-tête `Origin`) ; 5 mots de passe faux en 5 minutes bloquent
+  temporairement l'adresse IP ;
+- **scanner** : le WebSocket vérifie la session et l'origine, au plus
+  `FACEGUARD_MAX_SCANNERS` scanners ouverts, 20 images par seconde chacun, 3 Mo par
+  message (`--ws-max-size`) ;
+- **navigateur** (`web/headers.py`) : Content-Security-Policy (seuls les scripts du site
+  s'exécutent, connexions limitées au site), interdiction d'afficher la plateforme dans un
+  cadre d'un autre site (*clickjacking*), caméra réservée au site, API jamais gardée en
+  cache ;
+- **documentation de l'API** (`/docs`, `/openapi.json`) : désactivée sauf
+  `FACEGUARD_API_DOCS=1`.
 
 ### Pointages
 
@@ -344,6 +361,7 @@ scripts/                calibration de la vivacité, diagnostic Supabase, migrat
 web/                    API FastAPI ; sert web/spa/ (interface compilée)
   app.py                assemblage : démarrage, middlewares, routeurs, erreurs métier -> HTTP
   auth.py               session, rôles admin / lecteur, CSRF, limitation des essais
+  headers.py            en-têtes de sécurité HTTP (CSP, anti-clickjacking, cache)
   routers/              routes par domaine : session, people, enrollment, attendance, system
   services/             règles métier sans FastAPI : enrôlement, personnes, tableau de bord
   engine/stream.py      WebSocket du scanner

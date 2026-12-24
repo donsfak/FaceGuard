@@ -16,7 +16,6 @@ def supabase():
 @pytest.fixture
 def client(engine, store, supabase, tmp_path):
     import app as web_app
-
     import auth
     from database.crud import Repository
 
@@ -261,7 +260,7 @@ def test_check_face_renvoie_la_position_du_nez(client, engine, base_vectors):
 
 
 # --------------------------------------------------------------------- rôles
-VIEWER = "lecteur-de-test"
+VIEWER = "lecteur-de-test-assez-long"
 
 
 def test_session_indique_le_role(client):
@@ -293,13 +292,143 @@ def test_lecteur_consulte_sans_modifier(client, store):
     assert store.get_person(alice).display_name == "alice"
 
 
-def test_ancienne_session_sans_role_reste_admin():
-    # Sessions ouvertes avant l'arrivée des rôles : la valeur stockée était True.
+def test_cookie_sans_session_serveur_refuse():
+    # Cookie signé mais sans identifiant de session connu du serveur (ancien format,
+    # session révoquée...) : aucun rôle.
     import auth
 
     class Conn:
-        session = {auth.SESSION_KEY: True}
+        session = {auth.SESSION_KEY: "admin"}
 
-    assert auth.session_role(Conn()) is auth.Role.ADMIN
-    Conn.session = {auth.SESSION_KEY: "inconnu"}
     assert auth.session_role(Conn()) is None
+    Conn.session = {auth.SESSION_KEY: "inconnu", auth.SESSION_ID_KEY: auth.sessions.open()}
+    assert auth.session_role(Conn()) is None
+    Conn.session = {auth.SESSION_KEY: True, auth.SESSION_ID_KEY: auth.sessions.open()}
+    assert auth.session_role(Conn()) is None
+
+
+def test_deconnexion_revoque_un_cookie_copie(client):
+    from fastapi.testclient import TestClient
+
+    import app as web_app
+
+    login(client)
+    stolen = client.cookies.get("faceguard_session")
+    assert client.delete("/api/session", headers=ORIGIN).status_code == 204
+    other = TestClient(web_app.app, cookies={"faceguard_session": stolen})
+    assert other.get("/api/logs").status_code == 401
+    assert other.get("/api/session").json() == {"authenticated": False, "role": None}
+
+
+def test_redemarrage_revoque_les_sessions(client):
+    import auth
+
+    login(client)
+    assert client.get("/api/logs").status_code == 200
+    auth.sessions.clear()            # ce que fait un redémarrage du serveur
+    assert client.get("/api/logs").status_code == 401
+
+
+def test_session_expiree():
+    import auth
+
+    registry = auth.SessionRegistry(max_age_s=-1)
+    assert not registry.active(registry.open())
+    assert not registry.active(None) and not registry.active(123)
+
+
+def test_reconnexion_change_l_identifiant_de_session(client):
+    login(client)
+    first = client.cookies.get("faceguard_session")
+    login(client)
+    assert client.cookies.get("faceguard_session") != first
+    # L'ancien cookie ne vaut plus rien.
+    from fastapi.testclient import TestClient
+
+    import app as web_app
+
+    assert TestClient(web_app.app, cookies={"faceguard_session": first}).get("/api/logs").status_code == 401
+
+
+def test_websocket_coupe_apres_deconnexion(client):
+    login(client)
+    with client.websocket_connect("/ws/detect", headers=ORIGIN) as ws:
+        ws.send_text("pas une image")
+        assert ws.receive_json()["error"] == "image invalide"
+        client.delete("/api/session", headers=ORIGIN)
+        ws.send_text("pas une image")
+        with pytest.raises(WebSocketDisconnect) as exc:
+            ws.receive_json()
+        assert exc.value.code == 1008
+
+
+def test_nombre_de_scanners_limite(client, monkeypatch):
+    from engine import stream
+
+    monkeypatch.setattr(stream, "MAX_SCANNERS", 1)
+    login(client)
+    with client.websocket_connect("/ws/detect", headers=ORIGIN) as first:
+        with client.websocket_connect("/ws/detect", headers=ORIGIN) as second, \
+                pytest.raises(WebSocketDisconnect) as exc:
+            second.receive_text()
+        assert exc.value.code == 1013
+        first.send_text("pas une image")
+        assert first.receive_json()["error"] == "image invalide"
+    # Le premier scanner fermé, la place est libre.
+    with client.websocket_connect("/ws/detect", headers=ORIGIN) as again:
+        again.send_text("pas une image")
+        assert again.receive_json()["error"] == "image invalide"
+
+
+def test_entetes_de_securite(client, store):
+    page = client.get("/")
+    csp = page.headers["content-security-policy"]
+    assert "script-src 'self'" in csp and "frame-ancestors 'none'" in csp and "unsafe-inline" not in csp
+    assert page.headers["x-frame-options"] == "DENY"
+    assert page.headers["x-content-type-options"] == "nosniff"
+    assert page.headers["referrer-policy"] == "same-origin"
+    assert "camera=(self)" in page.headers["permissions-policy"]
+    assert "strict-transport-security" not in page.headers          # pas de HTTPS en test
+    assert page.headers["cache-control"] == "no-cache"              # index.html garde son propre réglage
+    # Aussi sur les refus, et l'API n'est jamais gardée en cache.
+    refused = client.get("/api/logs")
+    assert refused.status_code == 401 and refused.headers["cache-control"] == "no-store"
+    assert "content-security-policy" in refused.headers
+    login(client)
+    assert client.get("/api/logs").headers["cache-control"] == "no-store"
+
+
+def test_documentation_api_masquee(client):
+    # Sans FACEGUARD_API_DOCS=1, ces adresses tombent sur l'interface React (sans donnée).
+    for path in ("/docs", "/openapi.json", "/redoc"):
+        r = client.get(path)
+        assert r.status_code == 200 and "root" in r.text and "openapi" not in r.text.lower()
+
+
+def test_mots_de_passe_trop_courts(monkeypatch, capsys):
+    import auth
+
+    monkeypatch.setenv("FACEGUARD_ADMIN_PASSWORD", "court")
+    temporary = auth._load_password()
+    assert temporary != "court" and len(temporary) >= auth.MIN_PASSWORD_LENGTH
+    assert "trop court" in capsys.readouterr().out
+    monkeypatch.setenv("FACEGUARD_ADMIN_PASSWORD", "un-mot-de-passe-assez-long")
+    assert auth._load_password() == "un-mot-de-passe-assez-long"
+
+    monkeypatch.setenv("FACEGUARD_VIEWER_PASSWORD", "lect")
+    assert auth._load_viewer_password("un-mot-de-passe-assez-long") == ""
+    monkeypatch.setenv("FACEGUARD_VIEWER_PASSWORD", "un-mot-de-passe-assez-long")
+    assert auth._load_viewer_password("un-mot-de-passe-assez-long") == ""      # identique à l'admin
+    monkeypatch.setenv("FACEGUARD_VIEWER_PASSWORD", "lecteur-poste-accueil")
+    assert auth._load_viewer_password("un-mot-de-passe-assez-long") == "lecteur-poste-accueil"
+    monkeypatch.delenv("FACEGUARD_VIEWER_PASSWORD")
+    assert auth._load_viewer_password("un-mot-de-passe-assez-long") == ""
+
+
+def test_limitation_des_essais_garde_une_memoire_bornee(monkeypatch):
+    import auth
+
+    throttle = auth.LoginThrottle(max_failures=2, window_s=0.0)
+    throttle._failures = {f"10.0.{i // 256}.{i % 256}": [0.0] for i in range(10_001)}
+    throttle.record_failure("192.168.1.1")
+    assert len(throttle._failures) == 1

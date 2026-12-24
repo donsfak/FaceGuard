@@ -34,5 +34,5 @@ def login(body: LoginBody, request: Request):
 
 @router.delete("", status_code=204)
 def logout(request: Request):
-    request.session.clear()
+    auth.close_session(request)
     return Response(status_code=204)

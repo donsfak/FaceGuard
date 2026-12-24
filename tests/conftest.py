@@ -16,7 +16,7 @@ os.environ.update({
     "FACE_DOCS_DIR": str(_TMP / "docs"),
     "FACE_TIMEZONE": "Europe/Paris",
     "FACEGUARD_ADMIN_PASSWORD": "mot-de-passe-de-test",
-    "FACEGUARD_VIEWER_PASSWORD": "lecteur-de-test",
+    "FACEGUARD_VIEWER_PASSWORD": "lecteur-de-test-assez-long",
     "FACEGUARD_SECRET_KEY": "cle-de-test",
     # Vides (et non absentes) : load_dotenv ne les remplace donc pas par web/.env.
     "SUPABASE_URL": "",

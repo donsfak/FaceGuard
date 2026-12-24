@@ -131,8 +131,8 @@
   <div class="stats">
     <div class="stat"><b>12/12</b><span>personnes connues reconnues sur des photos d'un autre jour</span></div>
     <div class="stat"><b>0</b><span>faux positif sur 109 présentations d'inconnus</span></div>
-    <div class="stat"><b>0 %</b><span>de photos bougées validées par l'épreuve de relief (simulation)</span></div>
-    <div class="stat"><b>109</b><span>tests automatisés (Python et interface), lancés à chaque modification</span></div>
+    <div class="stat"><b>0 %</b><span>de fausses rotations d'une photo bougée face au défi aléatoire (simulation)</span></div>
+    <div class="stat"><b>143</b><span>tests automatisés (Python et interface), lancés à chaque modification</span></div>
   </div>
   <div class="foot">
     <strong>Rapport de projet personnel</strong> · Orange Digital Center · septembre 2026, mis à jour en décembre 2026<br>
@@ -147,7 +147,8 @@
   <h1>Le projet en une page</h1>
   <p class="lead">FaceGuard capte le flux d'une webcam, détecte tous les visages présents, reconnaît les personnes enregistrées et affiche un cadre et leur nom au-dessus de chaque visage, ou « Inconnu ». Il gère plusieurs personnes à la fois, vérifie qu'il s'agit d'un vrai visage et non d'une photo, et enregistre automatiquement les pointages de présence.</p>
   <p>Le projet a été mené en deux temps. De juillet à septembre : cadrage, première version avec dlib, migration vers InsightFace et FAISS, analyse du dataset, plateforme web, première refonte et évaluation. L'étape la plus instructive a été l'analyse du dataset : <strong>11 embeddings sur 99 appartenaient à la mauvaise personne</strong>, à cause de visages en arrière-plan ; les corriger a supprimé tous les faux positifs mesurés.</p>
-  <p>En décembre, une <strong>revue complète du code</strong> a conduit à une refonte : authentification et rôles, base de données locale qui garde les données biométriques sur la machine, interface réécrite en React et TypeScript, architecture en couches, 109 tests automatisés. Surtout, un test réel a montré que <strong>l'anti-fraude laissait passer une photo sur un téléphone tenu en main</strong> ; il a été remplacé par une épreuve de relief (« tournez la tête ») fondée sur une propriété géométrique et calibrée par des mesures.</p>
+  <p>En décembre, une <strong>revue complète du code</strong> a conduit à une refonte : authentification et rôles, base de données locale qui garde les données biométriques sur la machine, interface réécrite en React et TypeScript, architecture en couches, 143 tests automatisés. Surtout, un test réel a montré que <strong>l'anti-fraude laissait passer une photo sur un téléphone tenu en main</strong> ; il a été remplacé par une épreuve de relief fondée sur une propriété géométrique. Comme une <strong>vidéo</strong> de la personne qui tourne la tête trompait encore cette épreuve, elle est devenue un <strong>défi aléatoire</strong> : le scanner tire au sort le côté vers lequel tourner la tête, à un moment imprévisible.</p>
+  <p>Une revue de sécurité a ensuite durci la plateforme : en-têtes HTTP, sessions révocables, effacement définitif des données biométriques, durée de conservation, journal d'audit consultable par l'administrateur, versions des dépendances figées et auditées à chaque modification.</p>
   <div class="kpis">
     <div class="kpi"><b>97/97</b><span>photos reconnues en leave-one-out</span></div>
     <div class="kpi"><b>109/109</b><span>inconnus correctement rejetés</span></div>
@@ -163,9 +164,10 @@
     <li><span class="n">05</span><span class="t">Plateforme web</span><span class="d">scanner, enrôlement, tableau de bord</span></li>
     <li><span class="n">06</span><span class="t">Première refonte</span><span class="d">bugs corrigés en septembre</span></li>
     <li class="new"><span class="n">07</span><span class="t">Refonte de décembre</span><span class="d">sécurité, données, architecture, interface</span></li>
-    <li class="new"><span class="n">08</span><span class="t">Anti-fraude par relief</span><span class="d">du contrôle géométrique à l'épreuve active</span></li>
-    <li><span class="n">09</span><span class="t">Évaluation</span><span class="d">protocole et résultats</span></li>
-    <li><span class="n">10</span><span class="t">Limites et perspectives</span><span class="d">et ce que ce projet m'a appris</span></li>
+    <li class="new"><span class="n">08</span><span class="t">Anti-fraude</span><span class="d">du contrôle géométrique au défi aléatoire</span></li>
+    <li class="new"><span class="n">09</span><span class="t">Sécurité et données personnelles</span><span class="d">revue de sécurité</span></li>
+    <li><span class="n">10</span><span class="t">Évaluation</span><span class="d">protocole et résultats</span></li>
+    <li><span class="n">11</span><span class="t">Limites et perspectives</span><span class="d">et ce que ce projet m'a appris</span></li>
     <li><span class="n">A</span><span class="t">Installation et utilisation</span><span class="d">annexe</span></li>
   </ol>
 </section>
@@ -250,7 +252,7 @@
     <div class="card"><h3>Similarité cosinus</h3><p>Deux embeddings sont comparés par leur produit scalaire, le cosinus de leur angle. Sur mes données : 0,72 en moyenne pour la même personne, 0,06 pour deux personnes différentes.</p></div>
     <div class="card"><h3>FAISS</h3><p>Index de recherche qui trouve les embeddings les plus proches en 0,02 ms. Surdimensionné pour 100 vecteurs, il permettrait de passer à des centaines de milliers de visages.</p></div>
     <div class="card"><h3>Seuil + vote k-NN</h3><p>Une identité n'est acceptée que si la similarité dépasse 0,45 et si la majorité des 3 plus proches voisins est d'accord. Une seule mauvaise photo ne peut pas imposer son identité.</p></div>
-    <div class="card"><h3>Suivi et vivacité</h3><p>Chaque visage est suivi d'une image à l'autre ; le nom affiché est le vote des 15 dernières prédictions. La vivacité exige que la tête tourne (relief, étape 08) avant tout pointage.</p></div>
+    <div class="card"><h3>Suivi et vivacité</h3><p>Chaque visage est suivi d'une image à l'autre ; le nom affiché est le vote des 15 dernières prédictions. Avant tout pointage, la personne doit réussir un défi aléatoire « tournez la tête » (étape 08).</p></div>
   </div>
   <div class="callout"><h3>Apprentissage par transfert : aucun entraînement</h3>
     <p>Le modèle ArcFace est utilisé tel quel. « Apprendre » une nouvelle personne consiste simplement à calculer et stocker les embeddings de ses photos — depuis décembre dans une base SQLite locale (<code>models/faceguard.sqlite3</code>), où chaque personne a un identifiant stable.</p></div>
@@ -311,10 +313,10 @@
   <figure class="shot"><img src="../screenshots/tableau_de_bord.png" alt="Tableau de bord"></figure>
   <p class="caption">Tableau de bord en direct (données de démonstration). Les photos des personnes sont masquées dans ce rapport.</p>
   <div class="grid2">
-    <div class="card"><h3>Scanner en direct</h3><p>Nom et score au-dessus de chaque visage, liste des personnes devant la caméra avec la progression de l'épreuve de vivacité et la consigne animée « Tournez la tête », bannière « Bonjour … » à chaque pointage, mode miroir et plein écran.</p></div>
+    <div class="card"><h3>Scanner en direct</h3><p>Nom et score au-dessus de chaque visage, liste des personnes devant la caméra avec la progression du défi anti-fraude et sa consigne fléchée « Tournez la tête vers votre gauche / droite », bannière « Bonjour … » à chaque pointage, mode miroir et plein écran.</p></div>
     <div class="card"><h3>Enrôlement guidé</h3><p>Contrôle qualité en direct (un seul visage, net, éclairé, assez proche), 8 poses guidées ou import de ses photos (8 à 10 au total, chacune vérifiée), consentement obligatoire, relecture avant l'enregistrement. Mise à jour de la base sans redémarrage.</p></div>
     <div class="card"><h3>Tableau de bord</h3><p>Rafraîchi toutes les 5 s : présents et absents du jour avec heure d'arrivée, journal filtrable, alertes anti-fraude du jour.</p></div>
-    <div class="card"><h3>Personnes</h3><p>Liste avec miniature et dernier passage ; renommage (l'historique suit la personne) et retrait avec archivage des photos, réservés à l'administrateur.</p></div>
+    <div class="card"><h3>Personnes</h3><p>Liste avec miniature et dernier passage ; renommage (l'historique suit la personne) et retrait avec effacement définitif des photos et des empreintes, réservés à l'administrateur.</p></div>
   </div>
   <h2>Stockage des pointages</h2>
   <p>Chaque pointage est d'abord écrit dans la base locale, puis envoyé à <strong>Supabase</strong> (PostgreSQL) s'il est configuré ; ce qui n'a pas pu partir est renvoyé automatiquement. Un pointage n'est enregistré que lorsque l'identité est stable et la vivacité validée, une fois par personne et par fenêtre de 30 minutes.</p>
@@ -357,7 +359,7 @@
     <tr><td>Pointage toutes les 10 s</td><td>6 pointages pour une minute devant la caméra ; un redémarrage re-pointait la même personne</td><td>Une fois par fenêtre de 30 min, restaurée au démarrage</td></tr>
     <tr><td>Statistiques sur les 100 derniers pointages, journée coupée en UTC</td><td>« Présents aujourd'hui » faux dès que la journée est chargée</td><td>Calcul sur toute la journée, dans le fuseau local</td></tr>
     <tr><td>Embeddings copiés dans l'image Docker</td><td>Données biométriques publiées avec l'image</td><td>Montés en volume ; image sans données</td></tr>
-    <tr><td>Anti-fraude géométrique</td><td>Une photo bougée devant la caméra était acceptée (test réel)</td><td>Épreuve de relief (étape 08)</td></tr>
+    <tr><td>Anti-fraude géométrique</td><td>Une photo bougée devant la caméra était acceptée (test réel)</td><td>Épreuve de relief, puis défi aléatoire (étape 08)</td></tr>
     <tr><td>Synchronisation Supabase au pointage suivant</td><td>Après une coupure, tableau de bord faux d'ici là</td><td>Renvoi automatique toutes les 30 s</td></tr>
     <tr><td>Import de l'ancienne base après une suppression</td><td>Des personnes retirées seraient revenues au redémarrage</td><td>Import unique, sur une base neuve seulement</td></tr>
     <tr><td>Changement d'affichage au scanner</td><td>La connexion au serveur se rouvrait : vivacité à refaire, connexion fantôme</td><td>Connexion indépendante des préférences, test dédié</td></tr>
@@ -375,6 +377,7 @@
     <tr><td>Personnes (identifiant + nom)</td><td>base locale et Supabase</td><td>Le nom peut changer sans perdre l'historique</td></tr>
     <tr><td>Embeddings, miniatures</td><td><strong>base locale uniquement</strong></td><td>Données biométriques (RGPD art. 9) : jamais envoyées dans le cloud</td></tr>
     <tr><td>Pointages et alertes</td><td>base locale, puis Supabase</td><td>Une coupure réseau ne perd rien</td></tr>
+    <tr><td>Journal d'audit</td><td>base locale uniquement</td><td>Qui a enrôlé, renommé, retiré qui, et les connexions (étape 09)</td></tr>
   </table>
 </section>
 
@@ -391,13 +394,13 @@ src/         scripts : capture, encodage, webcam OpenCV, évaluation
 tests/       tests Python · frontend/src/**/*.test.ts : tests de l'interface</pre>
 
   <h2>Interface React + TypeScript</h2>
-  <p>Les pages HTML générées par le serveur et leur JavaScript (~2 200 lignes sans typage) ont été remplacées par une application React en TypeScript strict. <strong>Le design est resté identique</strong> (même feuille de style), mais le code est découpé en composants réutilisables, la caméra est gérée par un seul module pour le scanner et l'enrôlement, et le contrat avec le serveur est décrit par des types. Nouveautés : renommage d'une personne et consigne animée « Tournez la tête ».</p>
+  <p>Les pages HTML générées par le serveur et leur JavaScript (~2 200 lignes sans typage) ont été remplacées par une application React en TypeScript strict. <strong>Le design est resté identique</strong> (même feuille de style), mais le code est découpé en composants réutilisables, la caméra est gérée par un seul module pour le scanner et l'enrôlement, et le contrat avec le serveur est décrit par des types. Nouveautés : renommage d'une personne, consigne fléchée du défi anti-fraude et page « Journal d'audit » pour l'administrateur. L'interface suit les versions actuelles de ses outils (React 19, React Router 8, TypeScript 7).</p>
 
   <h2>Qualité</h2>
   <div class="kpis three">
-    <div class="kpi"><b>87</b><span>tests Python : moteur, base locale, vivacité, pointages, API, rôles, services</span></div>
-    <div class="kpi"><b>22</b><span>tests de l'interface (Vitest), dont la connexion du scanner</span></div>
-    <div class="kpi"><b>2</b><span>vérifications automatiques (GitHub Actions) à chaque modification : Python et interface</span></div>
+    <div class="kpi"><b>116</b><span>tests Python : moteur, base locale, défi anti-fraude, pointages, API, rôles, sécurité, services</span></div>
+    <div class="kpi"><b>27</b><span>tests de l'interface (Vitest), dont la connexion du scanner et le sens des flèches</span></div>
+    <div class="kpi"><b>3</b><span>vérifications automatiques (GitHub Actions) à chaque modification : Python, interface, image Docker</span></div>
   </div>
   <p>Les tests n'ont pas besoin du vrai modèle d'IA : un faux détecteur rend leurs résultats rapides et reproductibles. Chaque bug corrigé a son test, écrit de façon à échouer sur l'ancien code.</p>
 </section>
@@ -405,10 +408,10 @@ tests/       tests Python · frontend/src/**/*.test.ts : tests de l'interface</p
 <!-- ============================================================ 08 -->
 <section class="step">
   <div class="eyebrow">Étape 08</div>
-  <h1>Anti-fraude par relief</h1>
-  <p class="lead">Le risque principal d'un contrôle d'accès facial est la photo (ou l'écran) présentée à la caméra. Cette étape montre comment un test réel a fait tomber deux solutions avant la bonne.</p>
+  <h1>Anti-fraude : du relief au défi aléatoire</h1>
+  <p class="lead">Le risque principal d'un contrôle d'accès facial est la photo, l'écran ou la vidéo présentés à la caméra. Cette étape montre comment des tests réels ont fait tomber trois solutions avant la bonne.</p>
 
-  <h2>Deux échecs mesurés</h2>
+  <h2>Deux premiers échecs mesurés</h2>
   <div class="grid2">
     <div class="card"><h3>1. Le contrôle géométrique</h3><p>Il mesurait la variation du rapport « distance nez–yeux / écart des yeux ». Test réel : une photo sur un <strong>téléphone tenu en main</strong> a été acceptée (« Vérifié », vivacité 96 %). Incliner le téléphone fait varier ce rapport, exactement comme une vraie tête.</p></div>
     <div class="card"><h3>2. Le modèle de vivacité d'InsightFace</h3><p>Sur l'image webcam, il a donné <strong>0,91 à la photo sur téléphone et 0,95 au vrai visage</strong> : impossible à séparer par un seuil. Sur une image seule, il refuse aussi 17 % des vrais visages du dataset au seuil standard de 0,95.</p></div>
@@ -444,33 +447,55 @@ tests/       tests Python · frontend/src/**/*.test.ts : tests de l'interface</p
     </svg>
   </figure>
   <p class="caption">Schéma : points des yeux et de la bouche en vert, nez en orange. Une photo, même tournée ou inclinée, garde le nez au même endroit du repère ; une tête qui tourne le déplace. Valeurs de a calculées sur les points dessinés.</p>
-  <p>Une personne immobile ne se distingue pas d'une photo. Le scanner pose donc une <strong>épreuve active</strong>, comme les applications bancaires : « Tournez la tête à gauche puis à droite ». Tant que le relief n'a pas été observé, le visage reste « à vérifier » et n'est <strong>jamais pointé</strong>.</p>
+  <p>Une personne immobile ne se distingue pas d'une photo : il faut lui demander de bouger, comme le font les applications bancaires. Une première <strong>épreuve active</strong> demandait « Tournez la tête à gauche puis à droite » et validait dès que a variait assez. Son seuil a été fixé par simulation (photos déformées 150 fois) : 0,25 aurait accepté jusqu'à 21 % des fenêtres d'un visage petit et flou, 0,40 n'en acceptait aucune.</p>
 </section>
 
 <section style="break-before:page">
-  <h2 style="margin-top:0">Calibration du seuil, par la mesure</h2>
-  <p>Le script <code>scripts/calibrer_vivacite.py</code> déforme une photo de chaque personne 150 fois (perspective forte, rotation, distance, compression JPEG), comme un téléphone bougé dans tous les sens, puis tire 3 000 séquences de 20 images par visage :</p>
-  <table>
-    <tr><th>Seuil d'étendue de a (10e – 90e centile)</th><th class="num">Photos acceptées à tort</th></tr>
-    <tr><td>0,25</td><td class="num">3,6 %</td></tr>
-    <tr><td>0,35</td><td class="num">0,02 %</td></tr>
-    <tr><td><strong>0,40 (retenu)</strong></td><td class="num"><strong>0 %</strong></td></tr>
-  </table>
-  <p>Une vraie tête qui tourne atteint 0,5 à 0,85. Le premier seuil essayé (0,25) aurait accepté jusqu'à 21 % des fenêtres pour un visage petit et flou : c'est la mesure, et non l'intuition, qui a fixé 0,40.</p>
+  <h2 style="margin-top:0">Troisième échec : la vidéo rejouée</h2>
+  <p>Cette épreuve vérifiait qu'il y avait du relief, pas que la personne était là <em>maintenant</em>. Une <strong>vidéo</strong> de la personne qui tourne la tête, passée sur un téléphone, montre exactement ce relief : elle était acceptée. Le contrôle devait donc porter sur la réponse à une question imprévisible.</p>
+  <h2>Le défi aléatoire</h2>
+  <ol class="numbered">
+    <li><strong>« Regardez la caméra »</strong> : la position de face (a) est mesurée sur 5 images stables.</li>
+    <li>Après une attente de durée aléatoire (0,3 à 1 s) : <strong>« Tournez la tête vers votre gauche »</strong> ou <strong>« … vers votre droite »</strong>, côté tiré au sort. L'étape est validée quand a (médiane de 3 images) s'écarte d'au moins 0,30 du bon côté.</li>
+    <li><strong>« Revenez face à la caméra »</strong>, puis étape suivante : 3 étapes, soit 8 suites possibles.</li>
+  </ol>
+  <p>Le côté se lit dans le signe de la variation : a augmente quand la tête tourne vers la gauche de la personne, ce qu'une projection 3D d'un visage a confirmé. L'interface place la flèche du bon côté de l'écran, que l'image soit affichée en miroir ou non.</p>
   <div class="grid2">
-    <div class="card"><h3>Au scanner</h3><p>Une fois validé, le statut reste acquis tant que la même personne est suivie. Il est perdu si l'identité change sur la piste (un inconnu qui présente la photo de quelqu'un), si le visage sort de l'image, ou sur veto du modèle.</p></div>
-    <div class="card"><h3>À l'enrôlement</h3><p>Les poses « Gauche » et « Droite » ne sont photographiées que si la tête a vraiment tourné (dans des sens opposés). Le serveur refuse un enrôlement sans relief : photo plate au plus 0,41, vraie tête 0,77 à 1,22, seuil 0,50.</p></div>
+    <div class="card"><h3>Échecs</h3><p>Tourner du mauvais côté, ou avant la consigne, est un échec. Au 2<sup>e</sup> sur un même visage : alerte de fraude. Au 3<sup>e</sup> en 10 minutes pour une même identité : plus aucune validation pendant 10 minutes, sur tous les scanners. On ne peut pas rejouer une vidéo jusqu'à tomber sur la bonne suite.</p></div>
+    <div class="card"><h3>Sans pénalité</h3><p>Rester immobile 4 s relance simplement un nouveau défi. Une fois validé, le statut reste acquis tant que la même personne est suivie ; il est perdu si l'identité change sur la piste (un inconnu qui présente la photo de quelqu'un), si le visage sort de l'image, ou sur veto du modèle.</p></div>
   </div>
+  <h2>Calibration, par la mesure</h2>
+  <p>Le script <code>scripts/calibrer_vivacite.py</code> déforme une photo de chaque personne 150 fois (perspective forte, rotation, distance, compression JPEG), comme un téléphone bougé dans tous les sens, et compte les images où la photo semblerait avoir « tourné la tête » :</p>
+  <table>
+    <tr><th>Écart minimal de a par étape</th><th class="num">0,20</th><th class="num">0,25</th><th class="num">0,30 (retenu)</th><th class="num">0,35</th></tr>
+    <tr><td>Fausses rotations d'une photo bougée</td><td class="num">0 %</td><td class="num">0 %</td><td class="num"><strong>0 %</strong></td><td class="num">0 %</td></tr>
+  </table>
+  <p>Aucune fausse rotation dès 0,20 : le seuil de 0,30 garde une marge, et c'est celui des poses « Gauche » / « Droite » de l'enrôlement, qu'une vraie tête atteint sans effort. <strong>L'échantillon est petit</strong> (2 visages, environ 145 images chacun) : c'est une indication, pas une preuve. À l'enrôlement, le serveur refuse toujours un enrôlement sans relief (photo plate au plus 0,41, vraie tête 0,77 à 1,22, seuil 0,50).</p>
   <p>Le modèle d'InsightFace reste utile en <strong>veto</strong> : s'il juge un visage faux sur 7 images consécutives (médiane &lt; 0,50), c'est une fraude grossière, signalée en alerte.</p>
-  <div class="callout"><h3>Validé à la webcam</h3>
-    <p>Vrai visage immobile : consigne « Tournez la tête », pas de pointage. <strong>Photo sur téléphone bougée dans tous les sens : jamais validée</strong> (le modèle seul lui donnait 81 %). Vraie tête qui tourne : validée et pointée.</p></div>
+  <div class="callout"><h3>Vérifié</h3>
+    <p>Par les tests automatiques : une vraie tête qui suit le défi est validée ; une vidéo qui tourne du mauvais côté ou avant la consigne est refusée ; une photo bougée n'est jamais validée ; le blocage vaut pour tous les scanners. Puis à la webcam, avec et sans miroir, avant l'intégration.</p></div>
   <div class="callout warn"><h3>Limite assumée</h3>
-    <p>Une <strong>vidéo</strong> de la personne qui tourne la tête, un masque 3D ou une photo pliée ont du relief : ce critère ne les arrête pas. Les mesures de photos bougées sont simulées par calcul ; un taux sur un grand jeu de vraies fraudes reste à établir (protocole, §5).</p></div>
+    <p>Le défi arrête une vidéo <strong>enregistrée</strong>. Il n'arrête pas quelqu'un qui pilote en direct une vidéo ou un hypertrucage (<em>deepfake</em>), ni un masque 3D porté par une personne qui suit les consignes. Les mesures de photos bougées sont simulées par calcul ; un taux sur un grand jeu de vraies fraudes reste à établir.</p></div>
 </section>
 
 <!-- ============================================================ 09 -->
 <section class="step">
   <div class="eyebrow">Étape 09</div>
+  <h1>Sécurité et données personnelles</h1>
+  <p class="lead">Une fois les fonctions en place, une revue de sécurité a cherché ce qu'un attaquant, ou une simple négligence, pourrait exploiter. Ses conclusions ont été corrigées en trois pull requests, chacune relue et testée.</p>
+  <div class="grid2">
+    <div class="card"><h3>Le navigateur et le serveur</h3><p>En-têtes de sécurité : le navigateur n'exécute que les scripts du site (CSP), la plateforme ne peut pas être affichée dans une autre page, les réponses de l'API ne restent pas en cache. Les sessions sont tenues par le serveur : une déconnexion les révoque aussitôt, même pour un scanner ouvert. Au plus 4 scanners à la fois et 20 images par seconde ; mots de passe d'au moins 12 caractères.</p></div>
+    <div class="card"><h3>Données personnelles</h3><p>Retirer une personne <strong>efface définitivement</strong> ses photos, ses empreintes de visage et sa miniature : la base écrase les données supprimées au lieu de seulement les marquer comme libres. Les pointages sont conservés 90 jours et le journal d'audit 365 jours, puis effacés automatiquement.</p></div>
+    <div class="card"><h3>Journal d'audit</h3><p>Chaque action sensible est enregistrée avec son auteur (rôle, adresse IP) : connexions, échecs de connexion, enrôlements, renommages, retraits. L'administrateur le consulte sur une page dédiée, avec recherche et filtres.</p></div>
+    <div class="card"><h3>Dépendances</h3><p>Versions exactes de toutes les dépendances (64 paquets pour le serveur), auditées contre les failles connues à chaque modification et chaque semaine (<code>pip-audit</code>, <code>npm audit</code>). Dependabot propose les mises à jour ; chacune est relue, et refusée si elle casse une dépendance (par exemple une version que Supabase n'accepte pas).</p></div>
+  </div>
+  <div class="callout"><h3>Une leçon : les droits de fichiers ne suffisent pas</h3>
+    <p>Le serveur rend sa base privée (droits <code>600</code>), mais le disque de données, au format NTFS, ignore ces droits. Surtout, le dossier qui contenait le projet était partagé avec d'autres services de la machine, qui tournent sous le même compte : ils pouvaient lire les visages et la clé Supabase. Aucun droit de fichier ne protège d'un programme du même compte : le projet et ses données ont été déplacés dans un dossier qu'aucun de ces services ne voit, et le serveur signale à chaque démarrage les fichiers lisibles par tous.</p></div>
+</section>
+
+<!-- ============================================================ 10 -->
+<section class="step">
+  <div class="eyebrow">Étape 10</div>
   <h1>Évaluation</h1>
   <p>Le script <code>src/04_evaluate.py</code> mesure le système réellement utilisé (ArcFace) et produit <code>docs/evaluation_report.md</code>. Quatre tests complémentaires, sur le dataset de 5 personnes :</p>
   <table>
@@ -504,29 +529,31 @@ tests/       tests Python · frontend/src/**/*.test.ts : tests de l'interface</p
     <p>Avec 5 personnes et une ou deux séances photo, ces résultats sont encourageants mais pas une preuve statistique. Le leave-one-out est optimiste, car les photos d'une même séance se ressemblent beaucoup. Le test externe est plus représentatif d'un usage réel.</p></div>
 </section>
 
-<!-- ============================================================ 10 -->
+<!-- ============================================================ 11 -->
 <section class="step">
-  <div class="eyebrow">Étape 10</div>
+  <div class="eyebrow">Étape 11</div>
   <h1>Limites et perspectives</h1>
   <h2>Limites actuelles</h2>
   <div class="grid2">
-    <div class="card"><h3>Anti-fraude</h3><p>Le relief arrête les photos et les écrans, mais pas une vidéo de la personne qui tourne la tête, ni un masque 3D. Taux à mesurer sur de vraies fraudes.</p></div>
+    <div class="card"><h3>Anti-fraude</h3><p>Le défi aléatoire arrête les photos, les écrans et les vidéos enregistrées, mais pas une vidéo ou un hypertrucage pilotés en direct, ni un masque 3D. Seuil calibré sur 2 visages ; taux à mesurer sur de vraies fraudes.</p></div>
     <div class="card"><h3>Petit dataset</h3><p>5 personnes : il faudrait plus de personnes, de séances et d'éclairages pour des chiffres solides.</p></div>
     <div class="card"><h3>Conditions difficiles</h3><p>Visage très tourné, contre-jour, visage trop petit (moins de 40 px), masque.</p></div>
     <div class="card"><h3>Licence des modèles</h3><p>Les modèles InsightFace sont distribués pour un usage non commercial (recherche, enseignement) : un produit exigerait une licence ou d'autres modèles.</p></div>
     <div class="card"><h3>Biais possibles</h3><p>Un modèle pré-entraîné peut être moins précis sur des populations peu représentées dans ses données d'entraînement.</p></div>
-    <div class="card"><h3>Données sensibles</h3><p>La biométrie impose consentement, stockage protégé et droit de retrait (RGPD). Les embeddings restent sur la machine ; l'enrôlement par import repose sur la confiance dans l'administrateur.</p></div>
+    <div class="card"><h3>Données sensibles</h3><p>La biométrie impose consentement, stockage protégé et droit de retrait (RGPD). Les embeddings restent sur la machine et le retrait les efface définitivement ; l'enrôlement par import repose sur la confiance dans l'administrateur.</p></div>
   </div>
   <h2>Ce qui a été réalisé depuis la première version du rapport</h2>
   <ul>
-    <li><span class="tag ok">fait</span> Vraie détection de vivacité : épreuve active de relief + veto d'un modèle dédié.</li>
-    <li><span class="tag ok">fait</span> Sécuriser la plateforme : authentification, rôles, protection CSRF.</li>
+    <li><span class="tag ok">fait</span> Vraie détection de vivacité : défi aléatoire « tournez la tête », qui arrête aussi la vidéo rejouée, + veto d'un modèle dédié.</li>
+    <li><span class="tag ok">fait</span> Sécuriser la plateforme : authentification, rôles, protection CSRF, en-têtes HTTP, sessions révocables.</li>
+    <li><span class="tag ok">fait</span> Protéger les données personnelles : effacement définitif, durée de conservation, journal d'audit.</li>
+    <li><span class="tag ok">fait</span> Figer les versions des dépendances et les auditer à chaque modification.</li>
     <li><span class="tag ok">fait</span> Tests automatisés du moteur (seuil, vote, choix du visage), de l'API et de l'interface.</li>
   </ul>
   <h2>Perspectives</h2>
   <ol class="numbered">
     <li>Agrandir le dataset et réaliser les tests par condition du protocole, dont un jeu de vraies fraudes.</li>
-    <li>Contrer la vidéo rejouée : défi aléatoire (direction imposée au hasard) ou caméra de profondeur.</li>
+    <li>Contrer les attaques en direct (hypertrucage piloté, masque 3D) : caméra de profondeur ou infrarouge.</li>
     <li>Servir la plateforme en HTTPS pour l'utiliser depuis d'autres appareils du réseau.</li>
     <li>Accélérer : GPU ou modèle plus léger pour plusieurs caméras.</li>
     <li>Mesurer les biais : précision comparée entre groupes de population.</li>
@@ -539,6 +566,7 @@ tests/       tests Python · frontend/src/**/*.test.ts : tests de l'interface</p
     <li><strong>La qualité des données compte autant que le modèle</strong> : la plus grosse amélioration est venue du nettoyage du dataset, pas d'un changement d'algorithme.</li>
     <li><strong>Un seuil se justifie par des mesures</strong> (distributions, FAR/FRR, taux de fausse acceptation), pas par intuition : le seuil de relief est passé de 0,25 à 0,40 à cause d'un seul visage flou.</li>
     <li><strong>Un test réel vaut mieux qu'une hypothèse</strong> : l'anti-fraude et le modèle de vivacité semblaient fonctionner, jusqu'à ce qu'une photo sur un téléphone tenu en main passe devant la caméra.</li>
+    <li><strong>Une protection se teste contre l'attaque suivante</strong> : l'épreuve de relief arrêtait la photo, une vidéo la contournait. C'est l'imprévisibilité du défi, pas sa difficulté, qui arrête la vidéo.</li>
     <li><strong>Une propriété géométrique simple peut battre un modèle appris</strong> quand on comprend ce qu'on mesure : l'invariance affine sépare une photo d'une tête mieux qu'un réseau de neurones sur une image webcam.</li>
     <li><strong>Évaluer honnêtement</strong> : séparer les photos de test, mesurer les inconnus et reconnaître les limites de l'échantillon.</li>
     <li><strong>Un système d'IA est aussi une application</strong> : temps réel, robustesse, sécurité, protection des données, tests et revue de code font partie du travail.</li>
@@ -549,25 +577,26 @@ tests/       tests Python · frontend/src/**/*.test.ts : tests de l'interface</p
 <section class="step compact">
   <div class="eyebrow">Annexe</div>
   <h1>Installation et utilisation</h1>
-  <p>Code source : <strong>github.com/donsfak/FaceGuard</strong> · Python 3.10 à 3.12, Node.js 20+ pour compiler l'interface.</p>
+  <p>Code source : <strong>github.com/donsfak/FaceGuard</strong> · Python 3.12, Node.js 22 pour compiler l'interface (<code>nvm use</code> lit le fichier <code>.nvmrc</code>).</p>
   <pre class="code"><span class="c"># Dépendances et interface</span>
 python3 -m venv ~/.venvs/faceguard &amp;&amp; source ~/.venvs/faceguard/bin/activate
-pip install -r web/requirements.txt
+pip install -r web/requirements-lock.txt   <span class="c"># versions exactes, auditées</span>
 cd frontend &amp;&amp; npm ci &amp;&amp; npm run build &amp;&amp; cd ..
 
 <span class="c"># Mots de passe (web/.env)</span>
-FACEGUARD_ADMIN_PASSWORD=...      <span class="c"># administrateur</span>
+FACEGUARD_ADMIN_PASSWORD=...      <span class="c"># administrateur (12 caractères au moins)</span>
 FACEGUARD_VIEWER_PASSWORD=...     <span class="c"># facultatif : compte lecteur (poste de pointage)</span>
 FACEGUARD_SECRET_KEY=...          <span class="c"># sessions valides après un redémarrage</span>
 
 <span class="c"># Lancement</span>
-cd web &amp;&amp; uvicorn app:app --host 127.0.0.1 --port 8001</pre>
+cd web &amp;&amp; uvicorn app:app --host 127.0.0.1 --port 8001 --ws-max-size 3000000</pre>
   <table>
     <tr><th>Page</th><th>Rôle</th><th>Accès</th></tr>
     <tr><td><code>/</code></td><td>Tableau de bord : présents du jour, pointages, alertes</td><td>admin, lecteur</td></tr>
     <tr><td><code>/scanner</code></td><td>Reconnaissance en direct depuis la webcam du navigateur</td><td>admin, lecteur</td></tr>
     <tr><td><code>/people</code></td><td>Personnes enregistrées ; renommage et retrait</td><td>lecture : tous ; modification : admin</td></tr>
     <tr><td><code>/register</code></td><td>Enrôlement : 8 à 10 photos (caméra guidée et/ou import)</td><td>admin</td></tr>
+    <tr><td><code>/audit</code></td><td>Journal d'audit : connexions, enrôlements, renommages, retraits</td><td>admin</td></tr>
   </table>
   <h2>Scripts</h2>
   <pre class="code"><span class="c"># 1. Photographier une personne (qui a donné son accord)</span>
@@ -580,7 +609,7 @@ python src/03_recognize_webcam.py --det-size 320
 python src/04_evaluate.py
 python scripts/calibrer_vivacite.py</pre>
   <h2>Réglages</h2>
-  <p>Paramètres dans <code>core/config.py</code>, modifiables par variables d'environnement : <code>FACE_THRESHOLD</code> (0,45), <code>FACE_DET_SIZE</code> (320 ou 640), <code>FACE_KNN_K</code> (3), <code>FACE_SMOOTHING</code> (15), <code>FACE_LIVENESS_PARALLAX</code> (0,40), <code>FACE_ENROLL_PARALLAX</code> (0,50), <code>FACE_ATTENDANCE_WINDOW_MINUTES</code> (30), <code>FACE_TIMEZONE</code>, <code>FACE_LIVENESS=0</code> pour désactiver la vivacité.</p>
+  <p>Paramètres dans <code>core/config.py</code>, modifiables par variables d'environnement : <code>FACE_THRESHOLD</code> (0,45), <code>FACE_DET_SIZE</code> (320 ou 640), <code>FACE_KNN_K</code> (3), <code>FACE_SMOOTHING</code> (15), <code>FACE_LIVENESS_CHALLENGE_STEPS</code> (3), <code>FACE_LIVENESS_CHALLENGE_TURN</code> (0,30), <code>FACE_ENROLL_PARALLAX</code> (0,50), <code>FACE_ATTENDANCE_WINDOW_MINUTES</code> (30), <code>FACE_ATTENDANCE_RETENTION_DAYS</code> (90), <code>FACE_AUDIT_RETENTION_DAYS</code> (365), <code>FACE_TIMEZONE</code>, <code>FACE_LIVENESS=0</code> pour désactiver la vivacité.</p>
   <h2>Documents du dépôt</h2>
   <table>
     <tr><th>Fichier</th><th>Contenu</th></tr>

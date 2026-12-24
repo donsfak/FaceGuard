@@ -331,7 +331,13 @@ privée (droits `600`) et crée les dossiers de photos en `700`, mais **un disqu
 monté pour tous les comptes ignore ces droits** : tout y est lisible par tous. Le serveur
 le signale au démarrage (`[SÉCURITÉ] Lisible(s) par tous...`).
 
-Dans ce cas, ranger les données sur une partition Linux (ext4), dans un dossier privé :
+**Les droits de fichiers ne protègent pas non plus d'un programme lancé sous le même compte** :
+un dossier monté dans des conteneurs Docker (gestionnaire de fichiers, lecteur multimédia…)
+qui tournent avec votre identifiant (`PUID=1000`) leur est entièrement lisible. Gardez le
+dépôt et ses données dans un dossier qu'aucun conteneur ne monte
+(`docker inspect -f '{{range .Mounts}}{{.Source}} {{end}}' <conteneur>` liste ce qu'il voit).
+
+Pour un disque NTFS ou FAT, ranger les données sur une partition Linux (ext4), dans un dossier privé :
 
 ```bash
 mkdir -p ~/.local/share/faceguard && chmod 700 ~/.local/share/faceguard

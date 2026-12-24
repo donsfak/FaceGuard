@@ -52,6 +52,9 @@ UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 # Limitation des essais de mot de passe : 5 échecs par adresse IP et par 5 minutes.
 MAX_FAILURES = 5
 FAILURE_WINDOW_S = 300
+# Tentatives refusées pendant le blocage : au plus une ligne d'audit par adresse et par
+# minute (un robot qui insiste ne remplit pas le journal, mais il y reste visible).
+BLOCKED_REPORT_INTERVAL_S = 60
 
 
 class Role(StrEnum):
@@ -137,6 +140,7 @@ class LoginThrottle:
         self.max_failures = max_failures
         self.window_s = window_s
         self._failures: dict[str, list[float]] = {}
+        self._blocked_reported: dict[str, float] = {}
         self._lock = threading.Lock()
 
     def _recent(self, ip: str, now: float) -> list[float]:
@@ -156,6 +160,18 @@ class LoginThrottle:
                 # (sinon la mémoire grandirait sans limite).
                 self._failures = {k: v for k, v in self._failures.items() if v and now - v[-1] < self.window_s}
             self._recent(ip, now).append(now)
+
+    def should_report_blocked(self, ip: str, interval_s: float = BLOCKED_REPORT_INTERVAL_S) -> bool:
+        """True pour la première tentative bloquée d'une adresse, puis au plus une fois
+        par `interval_s` : c'est elle qui est écrite dans le journal d'audit."""
+        with self._lock:
+            now = time.time()
+            if len(self._blocked_reported) > 10_000:
+                self._blocked_reported = {k: t for k, t in self._blocked_reported.items() if now - t < interval_s}
+            if now - self._blocked_reported.get(ip, float("-inf")) < interval_s:
+                return False
+            self._blocked_reported[ip] = now
+            return True
 
     def reset(self, ip: str):
         with self._lock:

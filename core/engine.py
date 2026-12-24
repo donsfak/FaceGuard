@@ -51,6 +51,10 @@ def normalize_name(raw_name: str) -> str:
     """
     name = unicodedata.normalize("NFC", (raw_name or "")).strip()
     name = re.sub(r"\s+", " ", name)
+    # Point final retiré (« Alice K. » -> « Alice K ») : Windows et les disques NTFS
+    # refusent un dossier qui finit par un point, et dataset/<nom>/ ne pourrait être
+    # ni créé ni renommé (la base, elle, aurait déjà changé).
+    name = name.rstrip(". ")
     if not name:
         raise ValueError("Le nom est vide.")
     if len(name) > 50:
@@ -370,19 +374,19 @@ class FaceEngine:
 def load_liveness_model(gpu: bool = False):
     """Modèle de vivacité d'InsightFace (>= 2.2), téléchargé au premier lancement
     (1,5 Mo, empreinte SHA-256 vérifiée) dans ~/.insightface/addons/.
-    Retourne None, avec un message, s'il n'est pas disponible : le suivi se replie
-    alors sur l'ancien critère géométrique."""
+    Retourne None, avec un message, s'il n'est pas disponible : la vivacité repose
+    alors sur le seul défi « tourner la tête » (le modèle n'est qu'un veto)."""
     try:
         from insightface.addons.catalog import ensure_addon
         from insightface.addons.liveness import Liveness
     except ImportError:
-        print("[IA] Vivacité : InsightFace < 2.2 sans modèle de vivacité -> critère géométrique.")
+        print("[IA] Vivacité : InsightFace < 2.2 sans modèle de vivacité -> défi seul.")
         return None
     try:
         providers = ["CUDAExecutionProvider", "CPUExecutionProvider"] if gpu else ["CPUExecutionProvider"]
         model = Liveness(ensure_addon("liveness"), providers=providers)
     except Exception as exc:  # téléchargement impossible (hors ligne), fichier corrompu...
-        print(f"[IA] Vivacité : modèle indisponible ({exc}) -> critère géométrique.")
+        print(f"[IA] Vivacité : modèle indisponible ({exc}) -> défi seul.")
         return None
     print("[IA] Vivacité : modèle InsightFace liveness.onnx chargé.")
     return model

@@ -17,7 +17,7 @@ def people(engine):
 
 def test_renommage_et_erreurs_metier(people, store):
     alice = store.find_by_name("alice").id
-    assert people.rename(alice, "  Alice   K. ")["name"] == "Alice K."
+    assert people.rename(alice, "  Alice   K. ")["name"] == "Alice K"   # sans point final (NTFS)
     with pytest.raises(Conflict):
         people.rename(alice, "BOB")
     with pytest.raises(InvalidInput):

@@ -94,6 +94,8 @@ def test_file_d_attente_des_pointages(store):
 def test_sauvegarde(store, tmp_path):
     store.add_embeddings("Kadi", [vec(13)], source="test")
     backup = backup_before_rebuild(store)
+    if os.name == "posix":
+        assert backup.stat().st_mode & 0o777 == 0o600       # biométrie : lisible par le seul compte
     copy = LocalStore(backup)
     assert copy.find_by_name("kadi") is not None
     copy.close()

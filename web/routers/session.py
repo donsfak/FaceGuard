@@ -23,6 +23,8 @@ def session_state(request: Request):
 def login(body: LoginBody, request: Request):
     ip = client_ip(request)
     if auth.throttle.blocked(ip):
+        if auth.throttle.should_report_blocked(ip):
+            get_audit(request).log("login_blocked")
         raise HTTPException(status_code=429, detail="Trop de tentatives. Réessayez dans quelques minutes.")
     role = auth.check_password(body.password)
     if role is None:

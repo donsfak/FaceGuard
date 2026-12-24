@@ -20,6 +20,7 @@ def client(engine, store, supabase, tmp_path):
     from database.crud import Repository
 
     auth.throttle._failures.clear()
+    auth.throttle._blocked_reported.clear()
     # TestClient sans « with » : le vrai modèle n'est pas chargé (pas de lifespan).
     web_app.app.state.engine = engine
     web_app.app.state.repo = Repository(store, supabase)
@@ -71,10 +72,14 @@ def test_connexion(client):
     assert client.get("/api/config").json() == {"min_photos": 8, "max_photos": 10, "enroll_turn": 0.30, "duplicate_sim": 0.55}
 
 
-def test_trop_d_essais_bloque(client):
+def test_trop_d_essais_bloque(client, store):
     for _ in range(5):
         login(client, "faux")
     assert login(client).status_code == 429
+    assert login(client, "faux").status_code == 429
+    # Les tentatives refusées pendant le blocage sont journalisées, une fois par minute.
+    actions = [e["action"] for e in store.recent_audit()]
+    assert actions.count("login_blocked") == 1 and actions.count("login_failed") == 5
 
 
 def test_csrf_requete_d_un_autre_site_refusee(client, store):
@@ -432,6 +437,10 @@ def test_limitation_des_essais_garde_une_memoire_bornee(monkeypatch):
     throttle._failures = {f"10.0.{i // 256}.{i % 256}": [0.0] for i in range(10_001)}
     throttle.record_failure("192.168.1.1")
     assert len(throttle._failures) == 1
+    throttle._blocked_reported = {f"10.0.{i // 256}.{i % 256}": 0.0 for i in range(10_001)}
+    assert throttle.should_report_blocked("192.168.1.1", interval_s=60)
+    assert len(throttle._blocked_reported) == 1
+    assert not throttle.should_report_blocked("192.168.1.1", interval_s=60)   # une fois par minute
 
 
 def test_journal_d_audit_des_actions_admin(client, store):

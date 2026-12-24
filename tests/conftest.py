@@ -3,6 +3,7 @@ vrai modèle InsightFace. Les variables sont posées AVANT l'import de core.conf
 (lu une seule fois, à l'import)."""
 
 import os
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -22,6 +23,14 @@ os.environ.update({
     "SUPABASE_URL": "",
     "SUPABASE_KEY": "",
 })
+
+
+@pytest.fixture(autouse=True)
+def dataset_vide():
+    """Chaque test part d'un dossier dataset/ vide. Partagé par toute la session, il
+    gardait les dossiers créés par les tests précédents (enrôlements, renommages) :
+    le résultat d'un test pouvait dépendre de l'ordre d'exécution."""
+    shutil.rmtree(_TMP / "dataset", ignore_errors=True)
 
 
 def unit(v):

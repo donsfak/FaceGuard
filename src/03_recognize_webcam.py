@@ -43,7 +43,7 @@ def parse_args():
     p.add_argument("--process-every-n", type=int, default=1,
                    help="Analyser 1 image sur N (2 ou 3 si le PC est lent)")
     p.add_argument("--smoothing", type=int, default=config.SMOOTHING)
-    p.add_argument("--no-liveness", action="store_true", help="Désactive l'anti-spoofing géométrique")
+    p.add_argument("--no-liveness", action="store_true", help="Désactive la vérification de vivacité (défi et modèle)")
     p.add_argument("--gpu", action="store_true")
     return p.parse_args()
 

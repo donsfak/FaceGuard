@@ -88,8 +88,11 @@ def test_synchronisation_periodique_apres_coupure(store):
     sb.fail = False                                          # le réseau revient, aucun nouveau pointage
     stop = repo.start_background_sync(interval_s=0.05)
     try:
-        deadline = time.time() + 2
-        while store.unsynced_attendance() and time.time() < deadline:
+        # Délai large : sur une machine de CI chargée, le thread de synchronisation peut
+        # démarrer tard (la boucle s'arrête dès que le pointage est envoyé). Horloge
+        # monotone : un réglage de l'heure système ne raccourcit pas l'attente.
+        deadline = time.monotonic() + 10
+        while store.unsynced_attendance() and time.monotonic() < deadline:
             time.sleep(0.02)
     finally:
         stop.set()

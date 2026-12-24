@@ -12,9 +12,12 @@ updates:
       interval: weekly
     versioning-strategy: increase-if-necessary
     ignore:
-      # Les paquets de supabase 2.34 exigent httpx < 0.29. À retirer dès qu'ils l'acceptent.
+      # Les paquets de supabase 2.34 exigent httpx < 0.29 et websockets < 16
+      # (realtime). À retirer dès qu'ils les acceptent.
       - dependency-name: httpx
         versions: [">=0.29"]
+      - dependency-name: websockets
+        versions: [">=16"]
     groups:
       python-web:
         patterns: ["*"]

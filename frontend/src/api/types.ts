@@ -79,8 +79,10 @@ export interface FaceResult {
   is_real: boolean;
   track_id: number;
   liveness_progress: number | null;
-  /** consigne de l'épreuve active (« tournez la tête »), null une fois décidé */
+  /** consigne du défi anti-rejeu (« Tournez la tête vers votre gauche »...), null une fois décidé */
   liveness_hint: string | null;
+  /** côté demandé en ce moment, du point de vue de la personne ; null hors consigne de rotation */
+  challenge_direction?: 'gauche' | 'droite' | null;
   live_score: number | null;
   confirmed: boolean;
   /** un pointage vient d'être enregistré pour ce visage */

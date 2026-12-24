@@ -441,14 +441,20 @@ dialog.modal::backdrop { background: rgba(0,0,0,.6); backdrop-filter: blur(2px);
     color: var(--text); font-weight: 600; font-size: 14px; backdrop-filter: blur(6px);
 }
 .turn-hint-arrows { display: inline-flex; align-items: center; gap: 4px; color: var(--info); font-size: 20px; line-height: 1; }
-.turn-hint-face { display: inline-flex; animation: turn-head 2.4s ease-in-out infinite; }
+.turn-hint-off { visibility: hidden; }
+.turn-hint-face { display: inline-flex; }
+.turn-hint-face.to-left { animation: turn-head-left 1.2s ease-in-out infinite; }
+.turn-hint-face.to-right { animation: turn-head-right 1.2s ease-in-out infinite; }
 .turn-hint-face .icon { width: 22px; height: 22px; }
-@keyframes turn-head {
+@keyframes turn-head-left {
     0%, 100% { transform: translateX(0) rotateY(0); }
-    25% { transform: translateX(-6px) rotateY(35deg); }
-    75% { transform: translateX(6px) rotateY(-35deg); }
+    50% { transform: translateX(-6px) rotateY(35deg); }
 }
-@media (prefers-reduced-motion: reduce) { .turn-hint-face { animation: none; } }
+@keyframes turn-head-right {
+    0%, 100% { transform: translateX(0) rotateY(0); }
+    50% { transform: translateX(6px) rotateY(-35deg); }
+}
+@media (prefers-reduced-motion: reduce) { .turn-hint-face { animation: none !important; } }
 @media (max-width: 700px) { .turn-hint { font-size: 12.5px; bottom: 10px; padding: 8px 12px; } }
 
 /* Actions d'une carte personne (renommer, retirer) */

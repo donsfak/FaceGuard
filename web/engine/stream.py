@@ -31,7 +31,7 @@ from fastapi import WebSocket, WebSocketDisconnect, status
 import auth
 from core import config
 from core.attendance import SPOOF_STATUS, AttendanceGate
-from core.tracking import FaceTracker
+from core.tracking import ChallengeGuard, FaceTracker
 
 MAX_FRAME_BYTES = 2_000_000
 MAX_SCANNERS = int(os.getenv("FACEGUARD_MAX_SCANNERS", "4"))
@@ -40,6 +40,9 @@ MAX_SCANNERS = int(os.getenv("FACEGUARD_MAX_SCANNERS", "4"))
 MIN_FRAME_INTERVAL_S = 0.05
 _open_scanners = 0
 gate = AttendanceGate(window_seconds=config.ATTENDANCE_WINDOW_MINUTES * 60)
+# Échecs du défi anti-rejeu par identité, communs à TOUS les scanners : ouvrir un
+# second scanner (ou recharger la page) ne redonne pas d'essais à une vidéo rejouée.
+challenge_guard = ChallengeGuard()
 # L'écriture en base part dans un thread dédié : un Supabase lent ne ralentit pas la vidéo.
 _db_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="db")
 
@@ -93,7 +96,7 @@ async def websocket_endpoint(websocket: WebSocket, engine, repo):
         await websocket.close(code=status.WS_1013_TRY_AGAIN_LATER, reason="trop de scanners ouverts")
         return
     _open_scanners += 1
-    tracker = FaceTracker()
+    tracker = FaceTracker(guard=challenge_guard)
     print("[WS] Client connecté.")
 
     def process(frame):

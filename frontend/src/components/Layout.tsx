@@ -4,11 +4,13 @@ import { useAuth } from '../hooks/useAuth';
 import { useHealth } from '../hooks/useHealth';
 import { Icon, type IconName } from './Icon';
 
-const NAV: { to: string; label: string; icon: IconName; adminOnly?: boolean }[] = [
-  { to: '/', label: 'Tableau de bord', icon: 'grid' },
+/** `short` : libellé de la barre du bas sur mobile, quand le libellé complet n'y tient pas. */
+const NAV: { to: string; label: string; short?: string; icon: IconName; adminOnly?: boolean }[] = [
+  { to: '/', label: 'Tableau de bord', short: 'Accueil', icon: 'grid' },
   { to: '/scanner', label: 'Scanner', icon: 'scan' },
   { to: '/register', label: 'Enrôler', icon: 'user-plus', adminOnly: true },
   { to: '/people', label: 'Personnes', icon: 'users' },
+  { to: '/audit', label: 'Journal', icon: 'lock', adminOnly: true },
 ];
 
 function SystemStatus({ compact = false }: { compact?: boolean }) {
@@ -65,7 +67,9 @@ export function Layout({ children }: { children: ReactNode }) {
             {NAV.filter(item => isAdmin || !item.adminOnly).map(item => (
               <NavLink key={item.to} to={item.to} end={item.to === '/'}
                 className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
-                <Icon name={item.icon} /><span>{item.label}</span>
+                <Icon name={item.icon} />
+                {item.short ? <><span className="nav-full">{item.label}</span><span className="nav-short">{item.short}</span></>
+                  : <span>{item.label}</span>}
               </NavLink>
             ))}
           </div>

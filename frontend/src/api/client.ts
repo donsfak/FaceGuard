@@ -1,6 +1,6 @@
 // Accès à l'API FastAPI. Même origine : le cookie de session part tout seul.
 import type {
-  CheckFaceResult, Dashboard, EnrollConfig, EnrollResult, Health, PersonSummary, Rejection, SessionState,
+  AuditEntry, CheckFaceResult, Dashboard, EnrollConfig, EnrollResult, Health, PersonSummary, Rejection, SessionState,
 } from './types';
 
 /** Émis quand le serveur répond 401 : la session a expiré (ou le serveur a redémarré). */
@@ -52,6 +52,7 @@ export const api = {
   config: () => request<EnrollConfig>('/api/config'),
   dashboard: (limit = 100) => request<Dashboard>(`/api/logs?limit=${limit}`),
   people: () => request<PersonSummary[]>('/api/people'),
+  audit: (limit = 200) => request<AuditEntry[]>(`/api/audit?limit=${limit}`),
   renamePerson: (id: string, name: string) =>
     request<{ name: string; message: string }>(`/api/people/${encodeURIComponent(id)}/rename`,
       { method: 'POST', ...json({ name }) }),

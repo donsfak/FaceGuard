@@ -94,6 +94,7 @@ p { margin: 0; }
 }
 .nav-link:hover { background: rgba(255,255,255,.04); color: var(--text); }
 .nav-link.active { background: var(--accent-soft); color: var(--accent); }
+.nav-link .nav-short { display: none; }
 
 .system-status {
     display: flex; align-items: center; gap: 10px;
@@ -142,6 +143,8 @@ p { margin: 0; }
     .nav-links { flex-direction: row; justify-content: space-around; gap: 0; }
     .nav-link { flex-direction: column; gap: 3px; padding: 7px 4px; font-size: 11px; flex: 1; text-align: center; }
     .nav-link .icon { width: 21px; height: 21px; }
+    .nav-link .nav-full { display: none; }
+    .nav-link .nav-short { display: inline; }
     .content { padding: 18px 16px calc(var(--bottom-nav-h) + 28px + env(safe-area-inset-bottom)); }
     h1 { font-size: 22px; }
     .page-header { align-items: flex-start; margin-bottom: 18px; }

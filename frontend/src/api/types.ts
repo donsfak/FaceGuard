@@ -47,6 +47,18 @@ export interface PersonSummary {
   has_photo: boolean;
 }
 
+/** Entrée du journal d'audit (GET /api/audit, administrateur uniquement). */
+export interface AuditEntry {
+  id: number;
+  timestamp: string;
+  /** rôle de la session au moment de l'action, « ? » si aucune (échec de connexion) */
+  actor: Role | '?';
+  ip: string | null;
+  action: 'login' | 'login_failed' | 'login_blocked' | 'logout' | 'enroll' | 'rename' | 'delete';
+  target_id: string | null;
+  detail: string;
+}
+
 export interface Health {
   status: string;
   people?: number;

@@ -4,6 +4,7 @@ import { IconSprite } from './components/Icon';
 import { Layout } from './components/Layout';
 import { ToastProvider } from './components/Toast';
 import { AuthProvider, useAuth } from './hooks/useAuth';
+import AuditPage from './pages/AuditPage';
 import DashboardPage from './pages/DashboardPage';
 import LoginPage from './pages/LoginPage';
 import PeoplePage from './pages/PeoplePage';
@@ -12,7 +13,7 @@ import ScannerPage from './pages/ScannerPage';
 
 const TITLES: Record<string, string> = {
   '/': 'Tableau de bord', '/scanner': 'Scanner', '/register': 'Enrôler une personne',
-  '/people': 'Personnes', '/login': 'Connexion',
+  '/people': 'Personnes', '/audit': "Journal d'audit", '/login': 'Connexion',
 };
 
 function Routed() {
@@ -37,6 +38,7 @@ function Routed() {
         <Route path="/scanner" element={<ScannerPage />} />
         <Route path="/register" element={isAdmin ? <RegisterPage /> : <Navigate to="/" replace />} />
         <Route path="/people" element={<PeoplePage />} />
+        <Route path="/audit" element={isAdmin ? <AuditPage /> : <Navigate to="/" replace />} />
         <Route path="/login" element={<Navigate to="/" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

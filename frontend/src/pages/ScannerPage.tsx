@@ -218,8 +218,14 @@ export default function ScannerPage() {
     };
   }, [mirrored, showKps, setMirrored, setShowKps, togglePause, toggleFullscreen, redraw]);
 
-  // Épreuve active : un visage reconnu attend que la personne tourne la tête.
-  const waitingTurn = faces.some(f => f.liveness_hint && f.identity !== SPOOF);
+  // Défi anti-rejeu : consigne du serveur pour le premier visage reconnu en attente
+  // (regarder la caméra, tourner d'un côté tiré au sort, revenir de face).
+  const challenged = faces.find(f => f.liveness_hint && f.identity !== SPOOF);
+  // Côté de l'écran où se trouve la gauche (ou la droite) de la personne : à gauche
+  // avec l'effet miroir, à droite sans (l'image brute de la caméra est inversée).
+  const towardScreenLeft = challenged?.challenge_direction
+    ? (challenged.challenge_direction === 'gauche') === mirrored
+    : null;
 
   return (
     <>
@@ -249,12 +255,16 @@ export default function ScannerPage() {
               <span className="status-dot" /><span>{live.text}</span>
             </div>
 
-            {waitingTurn && !paused && (
+            {challenged && !paused && (
               <div className="turn-hint" role="status" aria-live="polite">
                 <span className="turn-hint-arrows" aria-hidden="true">
-                  <span>‹</span><span className="turn-hint-face"><Icon name="scan" /></span><span>›</span>
+                  <span className={towardScreenLeft === true ? '' : 'turn-hint-off'}>‹</span>
+                  <span className={`turn-hint-face ${towardScreenLeft === null ? '' : towardScreenLeft ? 'to-left' : 'to-right'}`}>
+                    <Icon name="scan" />
+                  </span>
+                  <span className={towardScreenLeft === false ? '' : 'turn-hint-off'}>›</span>
                 </span>
-                <span>Tournez légèrement la tête à gauche puis à droite</span>
+                <span>{challenged.liveness_hint}</span>
               </div>
             )}
 

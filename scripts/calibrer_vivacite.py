@@ -1,12 +1,13 @@
 """
 Calibration de l'anti-fraude (core/tracking.py), sur des photos.
 
-1. Relief (critère principal) : étendue de la coordonnée `a` du nez dans le
-   repère (yeux, bouche).
+1. Défi « tournez la tête » (critère principal) : une étape est validée quand la
+   coordonnée `a` du nez (repère yeux, bouche ; médiane des 3 dernières images)
+   s'écarte de la position de face d'au moins le seuil, du côté demandé.
      - photo plate : une photo de chaque personne déformée 150 fois (perspective,
        rotation, distance, recompression JPEG), comme un téléphone qu'on bouge ;
-       on tire 3000 fenêtres de N images et on compte celles qui franchiraient
-       le seuil : c'est le taux de FAUSSE ACCEPTATION d'une photo ;
+       on compte les images où la photo semblerait avoir « tourné la tête » : c'est
+       le taux de FAUSSE ROTATION (il en faut une par étape, du bon côté, au bon moment) ;
      - vrais visages : amplitude de `a` sur les photos d'une même personne
        (les poses guidées de l'enrôlement web montrent une tête qui tourne).
 
@@ -30,9 +31,9 @@ import numpy as np  # noqa: E402
 
 from core import config  # noqa: E402
 from core.engine import FaceEngine, largest_face, load_liveness_model  # noqa: E402
-from core.tracking import parallax_coords, spread  # noqa: E402
+from core.tracking import HeadTurnChallenge, parallax_coords  # noqa: E402
 
-THRESHOLDS = (0.25, 0.30, 0.35, 0.40)
+THRESHOLDS = (0.20, 0.25, 0.30, 0.35)
 
 
 def images(folder: Path):
@@ -75,32 +76,40 @@ def flat_photo_values(engine: FaceEngine, img, rng, n: int = 150) -> list[float]
     return values
 
 
+def false_turns(values: list[float]) -> np.ndarray:
+    """Écart à la position de face, image par image, comme le calcule le défi :
+    référence = médiane des premières images, puis médiane glissante de 3 images."""
+    base = float(np.median(values[:HeadTurnChallenge.BASELINE_FRAMES]))
+    rest = values[HeadTurnChallenge.BASELINE_FRAMES:]
+    n = HeadTurnChallenge.SMOOTH_FRAMES
+    return np.array([abs(float(np.median(rest[max(0, i - n + 1):i + 1])) - base) for i in range(len(rest))])
+
+
 def relief(engine: FaceEngine, folders: list[Path]):
     rng = np.random.default_rng(0)
-    window = config.LIVENESS_PARALLAX_WINDOW
-    print(f"\n1. RELIEF — seuil actuel : étendue 10e-90e centile >= {config.LIVENESS_PARALLAX} "
-          f"sur {window} images")
-    print(f"   Photo plate bougée : % de fenêtres de {window} images acceptées à tort")
+    print(f"\n1. DÉFI « TOURNEZ LA TÊTE » — seuil actuel : écart >= {config.LIVENESS_CHALLENGE_TURN} "
+          f"par étape, {config.LIVENESS_CHALLENGE_STEPS} étapes")
+    print("   Photo plate bougée : % d'images où elle semblerait avoir tourné la tête")
     print(f"   {'personne':<12} " + " ".join(f"{'>= ' + str(t):>8}" for t in THRESHOLDS) + "   | vraie tête : amplitude de a")
-    all_windows = []
+    everything = []
     for folder in folders:
         for person in sorted(p for p in folder.iterdir() if p.is_dir()):
             paths = images(person)
             real = [a for a in (parallax_of(engine, cv2.imread(str(p))) for p in paths) if a is not None]
             flat = flat_photo_values(engine, cv2.imread(str(paths[0])), rng) if paths else []
-            if len(flat) < window:
+            if len(flat) < 20:
                 print(f"   {person.name:<12} (photo de référence inexploitable une fois déformée)")
                 continue
-            windows = np.array([spread(rng.choice(flat, window, replace=False)) for _ in range(3000)])
-            all_windows.append(windows)
+            offsets = false_turns(flat)
+            everything.append(offsets)
             amplitude = f"{min(real):+.2f} .. {max(real):+.2f}" if real else "-"
-            print(f"   {person.name:<12} " + " ".join(f"{np.mean(windows >= t) * 100:7.2f}%" for t in THRESHOLDS)
+            print(f"   {person.name:<12} " + " ".join(f"{np.mean(offsets >= t) * 100:7.2f}%" for t in THRESHOLDS)
                   + f"   | {amplitude}")
-    if all_windows:
-        everything = np.concatenate(all_windows)
-        print(f"   {'TOUS':<12} " + " ".join(f"{np.mean(everything >= t) * 100:7.2f}%" for t in THRESHOLDS))
-    print("   Une vraie personne ne dépasse le seuil que si elle tourne la tête :")
-    print("   c'est l'épreuve active demandée par le scanner.")
+    if everything:
+        allv = np.concatenate(everything)
+        print(f"   {'TOUS':<12} " + " ".join(f"{np.mean(allv >= t) * 100:7.2f}%" for t in THRESHOLDS))
+    print("   Une vraie personne dépasse le seuil en tournant la tête du côté demandé ;")
+    print("   une photo devrait le faire à chaque étape, du bon côté et au bon moment.")
 
 
 def model(engine: FaceEngine, kind: str, folder: Path):

@@ -41,14 +41,27 @@ KNN_K = int(os.getenv("FACE_KNN_K", "3"))
 # --- Suivi temporel / anti-spoofing ---------------------------------------
 SMOOTHING = int(os.getenv("FACE_SMOOTHING", "15"))
 LIVENESS_ENABLED = os.getenv("FACE_LIVENESS", "1") == "1"
-# 1) Relief (épreuve active « tournez la tête ») : position du nez dans le repère
+# 1) Défi aléatoire (épreuve active, anti-rejeu) : position `a` du nez dans le repère
 #    (yeux, bouche). Constante pour une photo plate quoi qu'on en fasse, elle varie
-#    quand une vraie tête tourne. Mesuré (scripts/calibrer_vivacite.py) sur 6 visages
-#    x 3000 fenêtres de 20 images d'une photo bougée dans tous les sens : acceptée à
-#    tort dans 3.6 % des fenêtres au seuil 0.25, 0.02 % à 0.35, 0 % à 0.40 (le pire
-#    cas est un petit visage flou). Une vraie tête qui tourne : amplitude 0.5 à 0.85.
-LIVENESS_PARALLAX = float(os.getenv("FACE_LIVENESS_PARALLAX", "0.40"))      # étendue 10e-90e centile
-LIVENESS_PARALLAX_WINDOW = int(os.getenv("FACE_LIVENESS_PARALLAX_WINDOW", "20"))  # images observées
+#    quand une vraie tête tourne (+ vers la gauche de la personne, − vers sa droite).
+#    Le scanner demande une suite de côtés tirée au sort (« gauche », « droite »...),
+#    chacun après une attente de durée aléatoire : une vidéo enregistrée à l'avance ne
+#    peut ni connaître l'ordre ni suivre le rythme des consignes (core/tracking.py).
+#    Une étape est validée quand `a` (médiane des 3 dernières images) s'écarte de la
+#    position de face d'au moins LIVENESS_CHALLENGE_TURN, du bon côté ; même seuil que
+#    les poses « Gauche » / « Droite » de l'enrôlement (ENROLL_TURN), calibré par
+#    scripts/calibrer_vivacite.py : aucune fausse rotation d'une photo bougée dans tous
+#    les sens dès 0.20 (2 visages x ~145 images ; échantillon encore petit).
+LIVENESS_CHALLENGE_STEPS = int(os.getenv("FACE_LIVENESS_CHALLENGE_STEPS", "3"))
+LIVENESS_CHALLENGE_TURN = float(os.getenv("FACE_LIVENESS_CHALLENGE_TURN", "0.30"))
+LIVENESS_CHALLENGE_TIMEOUT = float(os.getenv("FACE_LIVENESS_CHALLENGE_TIMEOUT", "4"))  # s par étape
+# Échecs (mauvais côté, ou tête tournée avant la consigne) : au 2e sur une même piste,
+# alerte de fraude ; au 3e en 10 min pour une même identité, plus aucune validation de
+# cette identité pendant 10 min (tous scanners confondus) : on ne peut pas retenter
+# une vidéo jusqu'à tomber sur la bonne suite.
+LIVENESS_CHALLENGE_MAX_FAILURES = int(os.getenv("FACE_LIVENESS_CHALLENGE_MAX_FAILURES", "2"))
+LIVENESS_LOCKOUT_FAILURES = int(os.getenv("FACE_LIVENESS_LOCKOUT_FAILURES", "3"))
+LIVENESS_LOCKOUT_MINUTES = float(os.getenv("FACE_LIVENESS_LOCKOUT_MINUTES", "10"))
 # Même critère à l'ENRÔLEMENT par caméra : étendue (max - min) de `a` sur les photos
 # prises à la caméra, poses « Gauche » et « Droite » comprises. Mesuré sur des
 # enrôlements de 8 photos : photo plate au plus 0.41, vraie tête 0.77 à 1.22.

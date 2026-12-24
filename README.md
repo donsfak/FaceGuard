@@ -118,20 +118,40 @@ Webcam -> image -> SCRFD (détection + 5 points clés) -> alignement 112x112
 Le risque principal d'un contrôle d'accès facial est la **photo** (ou l'écran) présentée
 à la caméra. FaceGuard combine deux mécanismes :
 
-**1. Le relief (critère principal).** Une photo est plate, une tête est en 3D. Le nez est
-exprimé dans le repère formé par les yeux et la bouche : ces coordonnées ne changent pas
-quand on déplace, tourne ou incline une photo (invariance affine), mais varient quand une
-vraie tête tourne. Le scanner demande donc **« Tournez la tête »** (épreuve active, avec
-une consigne animée) et ne valide le visage, donc ne pointe, qu'une fois ce relief observé.
+**1. Le défi aléatoire (critère principal).** Une photo est plate, une tête est en 3D. Le
+nez est exprimé dans le repère formé par les yeux et la bouche : ces coordonnées ne
+changent pas quand on déplace, tourne ou incline une photo (invariance affine), mais
+varient quand une vraie tête tourne — dans un sens vers la gauche de la personne, dans
+l'autre vers sa droite.
+
+Le scanner demande une **suite de côtés tirée au sort** (3 étapes, par exemple « droite,
+gauche, droite »), avec une flèche du bon côté de l'écran :
+
+1. **« Regardez la caméra »** : la position de face est mesurée, tête stable ;
+2. à chaque étape, après une **attente de durée aléatoire** (0,3 à 1 s) tête de face,
+   **« Tournez la tête vers votre gauche / droite »** : le bon côté valide l'étape ;
+3. **« Revenez face à la caméra »** avant l'étape suivante.
+
+Tourner du mauvais côté, ou avant la consigne, est un **échec** ; ne rien faire pendant 4 s
+relance simplement un nouveau défi. Au 2ᵉ échec sur un même visage suivi : **alerte de
+fraude**. Au 3ᵉ échec en 10 minutes pour une même identité, elle ne peut plus être validée
+pendant 10 minutes, **sur tous les scanners** : impossible de rejouer une vidéo jusqu'à
+tomber sur la bonne suite.
+
+Pourquoi un défi : l'ancien critère (« tournez la tête à gauche puis à droite », relief
+observé) était trompé par une **vidéo** de la personne qui tourne la tête, passée sur un
+téléphone. Une vidéo enregistrée à l'avance ne connaît ni l'ordre des côtés ni le moment
+des consignes.
 
 | Mesure (`python scripts/calibrer_vivacite.py`) | Résultat |
 |---|---|
-| Photo bougée dans tous les sens (inclinaison, rotation, distance, JPEG), 6 visages × 3 000 fenêtres de 20 images | n'a **jamais** atteint le seuil de 0,40 (0,02 % à 0,35) |
-| Vraie tête qui tourne | 0,5 à 0,85 |
+| Photo bougée dans tous les sens (inclinaison, rotation, distance, JPEG) : images où elle semblerait avoir tourné la tête | **aucune** sur 2 visages × ~145 images, même dès un écart de 0,20 (seuil : 0,30) |
+| Ancien critère, 6 visages × 3 000 fenêtres de 20 images | étendue jamais ≥ 0,40 pour une photo ; vraie tête qui tourne : 0,5 à 0,85 |
 
-Le statut est acquis tant que la même personne est suivie sans interruption ; il est
-perdu si l'identité change sur la piste (un inconnu qui présente la photo de quelqu'un),
-si le visage sort de l'image, ou sur veto du modèle.
+Le défi n'est demandé qu'aux visages reconnus (un inconnu ne peut pas être pointé). Le
+statut est acquis tant que la même personne est suivie sans interruption ; il est perdu si
+l'identité change sur la piste (un inconnu qui présente la photo de quelqu'un), si le
+visage sort de l'image, ou sur veto du modèle.
 
 **À l'enrôlement par caméra**, les poses « Gauche » et « Droite » ne sont photographiées que
 si la tête a vraiment tourné (décalage ≥ 0,30 par rapport à la photo de face, dans des
@@ -356,7 +376,7 @@ chaque valeur) et peuvent être changés par variable d'environnement :
 |---|---|
 | Reconnaissance | `FACE_THRESHOLD` (0.45), `FACE_KNN_K` (3), `FACE_DET_SIZE` (640 ; 320 ≈ 1,7 fois plus rapide, mesuré), `FACE_USE_GPU=1` |
 | Suivi | `FACE_SMOOTHING` (15 images) |
-| Vivacité | `FACE_LIVENESS=0` (désactive), `FACE_LIVENESS_PARALLAX` (0.40), `FACE_LIVENESS_PARALLAX_WINDOW` (20), `FACE_LIVENESS_MODEL=0` (sans veto), `FACE_LIVENESS_SPOOF` (0.50), `FACE_LIVENESS_WINDOW` (7) |
+| Vivacité | `FACE_LIVENESS=0` (désactive), `FACE_LIVENESS_CHALLENGE_STEPS` (3), `FACE_LIVENESS_CHALLENGE_TURN` (0.30), `FACE_LIVENESS_CHALLENGE_TIMEOUT` (4 s), `FACE_LIVENESS_CHALLENGE_MAX_FAILURES` (2), `FACE_LIVENESS_LOCKOUT_FAILURES` (3), `FACE_LIVENESS_LOCKOUT_MINUTES` (10), `FACE_LIVENESS_MODEL=0` (sans veto), `FACE_LIVENESS_SPOOF` (0.50), `FACE_LIVENESS_WINDOW` (7) |
 | Enrôlement | `FACE_ENROLL_PARALLAX` (0.50), `FACE_ENROLL_TURN` (0.30) |
 | Pointages | `FACE_ATTENDANCE_WINDOW_MINUTES` (30), `FACE_TIMEZONE` (ex. `Africa/Abidjan`) |
 | Chemins | `FACE_LOCAL_DB_PATH`, `FACE_DATASET_DIR`, `FACE_MODELS_DIR`, `FACE_DOCS_DIR`, `FACE_SPA_DIR` |
@@ -407,7 +427,7 @@ request, et chaque lundi pour l'audit.
 core/                   cœur IA partagé par les scripts et le web
   config.py             chemins et paramètres (justifiés)
   engine.py             InsightFace + FAISS : détection, embedding, identification par personne
-  tracking.py           suivi des visages, vote temporel, vivacité (relief + veto du modèle)
+  tracking.py           suivi des visages, vote temporel, vivacité (défi aléatoire + veto du modèle)
   store.py              base locale SQLite : personnes, embeddings, miniatures, pointages
   attendance.py         règles de pointage (fenêtre, alertes, statistiques du jour)
   migration.py          import unique de l'ancienne base .npz et du journal CSV
@@ -449,11 +469,12 @@ models/                 base locale faceguard.sqlite3 (non versionnée : donnée
 
 ## Limites
 
-- **Anti-fraude** : le relief a été calibré sur des photos déformées par calcul et vérifié
-  à la webcam avec une photo sur téléphone ; un taux sur un grand jeu de vraies fraudes
-  reste à mesurer (`docs/protocole_tests.md`, §5). Une **vidéo** de la personne qui tourne
-  la tête, un masque 3D ou une impression pliée ont du relief et ne sont pas couverts par
-  ce critère (le veto du modèle peut en attraper une partie). À l'enrôlement, l'épreuve ne
+- **Anti-fraude** : le défi a été calibré sur des photos déformées par calcul (2 visages
+  seulement) ; un taux sur un grand jeu de vraies fraudes reste à mesurer
+  (`docs/protocole_tests.md`, §5). Le défi arrête une **vidéo enregistrée** ; il n'arrête
+  pas quelqu'un qui pilote **en direct** une vidéo ou un hypertrucage (deepfake) temps
+  réel, ni un masque 3D porté par une personne qui suit les consignes (le veto du modèle
+  peut en attraper une partie). À l'enrôlement, l'épreuve ne
   s'applique pas aux photos importées : l'administrateur est supposé de confiance.
 - **Petit dataset** (5 personnes, une ou deux séances) : les chiffres sont encourageants mais
   pas statistiquement solides. Il faudrait plus de personnes et d'autres conditions

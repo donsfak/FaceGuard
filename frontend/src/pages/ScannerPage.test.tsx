@@ -63,3 +63,26 @@ it("une connexion fermée en quittant la page ne se reconnecte pas", async () =>
   expect(FakeSocket.instances).toHaveLength(1);
   vi.useRealTimers();
 });
+
+it("défi anti-rejeu : consigne du serveur et flèche du côté demandé, selon l'effet miroir", async () => {
+  renderScanner();
+  await act(async () => {});
+  const face = {
+    box: [100, 100, 200, 220], kps: [], identity: 'alice', person_id: 'id-a', similarity: 0.8,
+    liveness: 'Analyse...', is_real: false, track_id: 1, liveness_progress: 0.33,
+    liveness_hint: 'Tournez la tête vers votre gauche', challenge_direction: 'gauche', live_score: null, confirmed: false,
+  };
+  await act(async () => {
+    FakeSocket.instances[0]!.onmessage?.({ data: JSON.stringify({ faces: [face], frame_size: [640, 480] }) });
+  });
+  const hint = document.querySelector('.turn-hint')!;
+  expect(hint.textContent).toContain('Tournez la tête vers votre gauche');
+  const [left, , right] = Array.from(hint.querySelectorAll('.turn-hint-arrows > span'));
+  // Effet miroir (par défaut) : la gauche de la personne est à gauche de l'écran.
+  expect(left!.className).not.toContain('turn-hint-off');
+  expect(right!.className).toContain('turn-hint-off');
+  // Sans miroir, l'image brute de la caméra montre sa gauche à droite de l'écran.
+  fireEvent.click(screen.getByRole('button', { name: 'Effet miroir' }));
+  expect(left!.className).toContain('turn-hint-off');
+  expect(right!.className).not.toContain('turn-hint-off');
+});

@@ -77,11 +77,16 @@ Les 5 points obligatoires de la partie 7, à vérifier dans les conditions de la
 - [ ] Un cadre autour de chaque visage
 - [ ] Le fonctionnement est fluide (noter les FPS)
 
-Bonus anti-fraude : présenter la photo d'une personne connue sur un téléphone, **immobile
-puis en le bougeant, en l'inclinant et en le tournant**. Elle ne doit jamais être validée :
-le scanner reste sur « Tournez la tête » et aucun pointage n'est créé. Une vraie personne,
-elle, est validée dès qu'elle tourne la tête à gauche puis à droite. Expliquer la limite :
-une vidéo de la personne qui tourne la tête a du relief.
+Bonus anti-fraude :
+
+- présenter la photo d'une personne connue sur un téléphone, **immobile puis en le bougeant,
+  en l'inclinant et en le tournant**. Elle ne doit jamais être validée : le scanner reste
+  sur ses consignes et aucun pointage n'est créé ;
+- passer une **vidéo** de la personne qui tourne la tête : elle ne suit pas la suite de
+  côtés tirée au sort ; au 2ᵉ échec, alerte de fraude ; au 3ᵉ en 10 minutes, l'identité
+  est bloquée (« Trop d'essais échoués ») ;
+- une vraie personne, elle, est validée en suivant les consignes (3 côtés tirés au sort),
+  avec et sans effet miroir : la flèche doit toujours montrer le bon côté.
 
 ## 5. Calibration de l'anti-fraude
 
@@ -93,7 +98,7 @@ Photographier avec la webcam du poste, en présentant la fraude à la caméra
 - ranger ces images dans `conditions/fraude/` (non versionné, données personnelles).
 
 Puis lancer `python scripts/calibrer_vivacite.py`. Le script donne le taux de fausse
-acceptation d'une photo bougée selon le seuil de relief (`FACE_LIVENESS_PARALLAX`), et les
+rotation d'une photo bougée selon le seuil du défi (`FACE_LIVENESS_CHALLENGE_TURN`), et les
 scores du modèle InsightFace sur les vrais visages et sur les fraudes (`FACE_LIVENESS_SPOOF`).
 Reporter les chiffres dans le rapport.
 

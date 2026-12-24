@@ -16,23 +16,32 @@ Vivacité (anti-fraude) : une photo est PLATE, une tête est en 3D.
   milieu de la bouche m :   nez = l + a·(r − l) + b·(m − l).
   Une transformation affine (déplacer, tourner, incliner, rapprocher une photo)
   ne change pas (a, b) : pour une photo, `a` reste constant. Quand une vraie tête
-  tourne, le nez (en relief) se décale vers un œil et `a` varie fortement.
-  Mesuré sur nos données (scripts/calibrer_vivacite.py) : sur des fenêtres de 20
-  images d'une photo bougée dans tous les sens (inclinaison, rotation, distance,
-  recompression JPEG), l'étendue de `a` dépasse 0.35 dans 0.02 % des fenêtres et
-  n'a jamais atteint 0.40 (6 visages x 3000 fenêtres) ; une vraie tête qui tourne
-  la fait varier de 0.5 à 0.85.
-  Une personne immobile ne peut pas être distinguée d'une photo : le scanner lui demande donc de tourner
-  la tête (épreuve active), et la piste reste « en attente » sans pointage tant
-  que ce relief n'a pas été observé. Une fois observé, le statut est acquis tant
-  que la MÊME personne est suivie sans interruption (sinon une personne assise
-  repasserait « à vérifier » dès qu'elle cesse de bouger — constaté en test réel).
-  Il est perdu si l'identité change sur la piste, si le visage sort de l'image,
-  ou sur veto du modèle.
+  tourne, le nez (en relief) se décale vers un œil et `a` varie fortement :
+  il augmente quand la personne tourne la tête vers SA gauche (image brute de la
+  caméra, sans effet miroir), il diminue vers sa droite.
 
-  L'ancien critère (variance de distance(nez, yeux) / distance(yeux)) n'était pas
-  invariant : incliner un téléphone change cette distance, et une photo bougée
-  passait — constaté en test réel.
+  Défi aléatoire (anti-rejeu). Avant : il suffisait d'observer du relief (« tournez
+  la tête à gauche puis à droite ») — une VIDÉO de la personne qui tourne la tête,
+  passée sur un téléphone, montrait ce relief et était acceptée. Désormais le
+  scanner demande une suite de côtés tirée au sort (secrets), par exemple
+  « droite, droite, gauche » :
+    1. calibrage : la position de face (`a` de référence) est mesurée tête stable ;
+    2. pour chaque étape : attente de durée aléatoire, tête de face (tourner
+       pendant l'attente = échec), puis consigne « tournez vers votre gauche /
+       droite » : le bon côté valide l'étape, le mauvais côté = échec, rien
+       pendant LIVENESS_CHALLENGE_TIMEOUT s = nouveau défi (sans pénalité) ;
+    3. retour de face avant l'étape suivante.
+  Une vidéo enregistrée ne connaît ni l'ordre ni le moment des consignes.
+  Au 2e échec sur une piste : alerte de fraude ; au 3e échec en 10 min pour une
+  même identité, elle ne peut plus être validée pendant 10 min (ChallengeGuard,
+  partagé par tous les scanners) : impossible de rejouer la vidéo jusqu'à tomber
+  sur la bonne suite. Limite assumée : une personne qui pilote en direct une
+  vidéo ou un hypertrucage (deepfake) temps réel n'est pas arrêtée par ce défi.
+
+  Le défi n'est demandé qu'aux visages reconnus (un inconnu ne peut pas être
+  pointé). Une fois réussi, le statut est acquis tant que la MÊME personne est
+  suivie sans interruption ; il est perdu si l'identité change sur la piste, si le
+  visage sort de l'image, ou sur veto du modèle.
 
   Le modèle de vivacité d'InsightFace, s'il est chargé, sert de VETO : une médiane
   de score très basse déclare une fraude (photo imprimée grossière...). Seul, il
@@ -42,6 +51,9 @@ Vivacité (anti-fraude) : une photo est PLATE, une tête est en 3D.
 from __future__ import annotations
 
 import itertools
+import secrets
+import threading
+import time
 from collections import Counter, deque
 from dataclasses import dataclass, field
 
@@ -50,8 +62,15 @@ import numpy as np
 from core import config
 
 LIVE, SPOOF, PENDING, DISABLED = "VIVANT", "SPOOF (Photo)", "Analyse...", "Désactivé"
-# Consigne affichée tant que le relief n'a pas été observé (épreuve active).
-TURN_HEAD_HINT = "Tournez légèrement la tête à gauche puis à droite"
+
+# Défi aléatoire : côtés demandés, du point de vue de la personne.
+LEFT, RIGHT = "gauche", "droite"
+_TURN_SIGN = {LEFT: 1.0, RIGHT: -1.0}       # signe de la variation de `a` (voir plus haut)
+HINT_LOOK = "Regardez la caméra"
+HINT_CENTER = "Revenez face à la caméra"
+HINT_TURN = "Tournez la tête vers votre {}"
+HINT_LOCKED = "Trop d'essais échoués : réessayez dans quelques minutes"
+_RANDOM = secrets.SystemRandom()
 
 
 def parallax_coords(kps) -> tuple[float, float] | None:
@@ -66,13 +85,107 @@ def parallax_coords(kps) -> tuple[float, float] | None:
     return float(a), float(b)
 
 
-def spread(values) -> float:
-    """Étendue robuste (10e-90e centile) : quelques points clés mal placés (visage
-    petit ou flou) ne suffisent pas à valider le relief."""
-    if len(values) < 2:
-        return 0.0
-    v = np.asarray(values, dtype=np.float64)
-    return float(np.percentile(v, 90) - np.percentile(v, 10))
+@dataclass(frozen=True)
+class ChallengeState:
+    phase: str                 # calibrating | wait | turn | center | done | failed | timeout
+    hint: str | None
+    direction: str | None      # côté demandé pendant la phase « turn »
+    step: int                  # étapes déjà réussies
+    steps: int
+    progress: float            # 0 -> 1
+
+
+class HeadTurnChallenge:
+    """Défi d'une piste : suite de côtés et d'attentes tirée au sort à la création.
+    `update(a, now)` à chaque image ; `now` en secondes (time.monotonic)."""
+
+    BASELINE_FRAMES = 5
+    SMOOTH_FRAMES = 3
+    WAIT_RANGE_S = (0.3, 1.0)
+
+    def __init__(self, steps: int = config.LIVENESS_CHALLENGE_STEPS, turn: float = config.LIVENESS_CHALLENGE_TURN,
+                 timeout_s: float = config.LIVENESS_CHALLENGE_TIMEOUT, rng=None):
+        rng = rng or _RANDOM
+        self.directions = [rng.choice((LEFT, RIGHT)) for _ in range(max(1, steps))]
+        self.waits = [rng.uniform(*self.WAIT_RANGE_S) for _ in self.directions]
+        self.turn, self.center, self.timeout_s = turn, turn / 2, timeout_s
+        self.recent: deque = deque(maxlen=self.SMOOTH_FRAMES)
+        self.calibration: deque = deque(maxlen=self.BASELINE_FRAMES)
+        self.baseline: float | None = None
+        self.step, self.phase, self.since = 0, "calibrating", 0.0
+
+    def _state(self, phase: str, hint: str | None, partial: float = 0.0) -> ChallengeState:
+        direction = self.directions[self.step] if phase == "turn" else None
+        n = len(self.directions)
+        return ChallengeState(phase, hint, direction, self.step, n, round(min(1.0, (self.step + partial) / n), 2))
+
+    def update(self, a: float, now: float) -> ChallengeState:
+        self.recent.append(a)
+        if self.baseline is None:
+            # Position de face : mesurée sur quelques images d'une tête stable.
+            self.calibration.append(a)
+            if len(self.calibration) == self.BASELINE_FRAMES and \
+                    max(self.calibration) - min(self.calibration) < self.center:
+                self.baseline = float(np.median(self.calibration))
+                self.phase, self.since = "wait", now
+            return self._state("calibrating", HINT_LOOK)
+
+        offset = float(np.median(self.recent)) - self.baseline
+        if self.phase == "center":
+            if abs(offset) < self.center:
+                self.phase, self.since = "wait", now
+            return self._state("center", HINT_CENTER)
+        if self.phase == "wait":
+            if abs(offset) >= self.turn:            # la tête a tourné avant la consigne
+                return self._state("failed", None)
+            if abs(offset) >= self.center:          # pas encore stable : l'attente recommence
+                self.since = now
+            if now - self.since < self.waits[self.step]:
+                return self._state("wait", HINT_LOOK)
+            self.phase, self.since = "turn", now
+        # phase « turn »
+        direction = self.directions[self.step]
+        toward = offset * _TURN_SIGN[direction]
+        if toward >= self.turn:
+            self.step += 1
+            if self.step == len(self.directions):
+                self.phase = "done"
+                return self._state("done", None)
+            self.phase = "center"
+            return self._state("center", HINT_CENTER)
+        if -toward >= self.turn:                    # mauvais côté
+            return self._state("failed", None)
+        if now - self.since > self.timeout_s:
+            return self._state("timeout", None)
+        return self._state("turn", HINT_TURN.format(direction), partial=max(0.0, toward) / self.turn)
+
+
+class ChallengeGuard:
+    """Échecs du défi par identité, PARTAGÉS par toutes les caméras (web : un seul
+    objet pour tous les scanners). Au-delà de `max_failures` échecs en `window_s`,
+    l'identité ne peut plus être validée jusqu'à ce que les échecs vieillissent."""
+
+    def __init__(self, max_failures: int = config.LIVENESS_LOCKOUT_FAILURES,
+                 window_s: float = config.LIVENESS_LOCKOUT_MINUTES * 60):
+        self.max_failures, self.window_s = max_failures, window_s
+        self._failures: dict[str, list[float]] = {}
+        self._lock = threading.Lock()
+
+    def _recent(self, key: str, now: float) -> list[float]:
+        recent = [t for t in self._failures.get(key, []) if now - t < self.window_s]
+        if recent:
+            self._failures[key] = recent
+        else:
+            self._failures.pop(key, None)
+        return recent
+
+    def record_failure(self, key: str, now: float):
+        with self._lock:
+            self._failures[key] = [*self._recent(key, now), now]
+
+    def locked(self, key: str, now: float) -> bool:
+        with self._lock:
+            return len(self._recent(key, now)) >= self.max_failures
 
 
 _track_ids = itertools.count(1)
@@ -83,12 +196,14 @@ class Track:
     centroid: tuple
     size: float
     history: deque
-    parallax: deque           # coordonnée `a` du nez, une par image
     live_scores: deque        # scores du modèle de vivacité (si chargé)
     id: int = field(default_factory=lambda: next(_track_ids))
     missed: int = 0
     evidence_for: str | None = None   # identité pour laquelle les preuves de vivacité ont été accumulées
-    live_confirmed: bool = False      # relief observé pour cette identité, sur cette piste
+    live_confirmed: bool = False      # défi réussi pour cette identité, sur cette piste
+    challenge: HeadTurnChallenge | None = None
+    challenge_failures: int = 0
+    challenge_spoof: bool = False     # trop d'échecs sur cette piste : fraude jusqu'à sa fin
 
 
 class FaceTracker:
@@ -98,19 +213,28 @@ class FaceTracker:
         liveness: bool = config.LIVENESS_ENABLED,
         max_missed: int = 5,
         min_votes: int = 3,
-        parallax_threshold: float = config.LIVENESS_PARALLAX,
-        parallax_window: int = config.LIVENESS_PARALLAX_WINDOW,
         live_window: int = config.LIVENESS_WINDOW,
         spoof_threshold: float = config.LIVENESS_SPOOF_THRESHOLD,
+        challenge_steps: int = config.LIVENESS_CHALLENGE_STEPS,
+        challenge_turn: float = config.LIVENESS_CHALLENGE_TURN,
+        challenge_timeout_s: float = config.LIVENESS_CHALLENGE_TIMEOUT,
+        max_challenge_failures: int = config.LIVENESS_CHALLENGE_MAX_FAILURES,
+        guard: ChallengeGuard | None = None,
+        rng=None,
     ):
         self.smoothing = max(1, smoothing)
         self.liveness = liveness
         self.max_missed = max_missed
         self.min_votes = min_votes
-        self.parallax_threshold = parallax_threshold
-        self.parallax_window = max(2, parallax_window)
         self.live_window = max(1, live_window)
         self.spoof_threshold = spoof_threshold
+        self.challenge_steps = challenge_steps
+        self.challenge_turn = challenge_turn
+        self.challenge_timeout_s = challenge_timeout_s
+        self.max_challenge_failures = max(1, max_challenge_failures)
+        # Partagé entre caméras si fourni (web) ; sinon propre à ce tracker (script webcam).
+        self.guard = guard or ChallengeGuard()
+        self.rng = rng
         self.tracks: list[Track] = []
 
     def _match(self, detections):
@@ -136,9 +260,11 @@ class FaceTracker:
             used_t.add(ti)
         return det_to_track
 
-    def update(self, detections: list[dict]) -> list[dict]:
+    def update(self, detections: list[dict], now: float | None = None) -> list[dict]:
         """detections : sortie de FaceEngine.analyze(). Retourne les mêmes dicts
-        enrichis de l'identité lissée et du statut de vivacité."""
+        enrichis de l'identité lissée et du statut de vivacité. `now` : horloge en
+        secondes (time.monotonic par défaut ; imposée par les tests)."""
+        now = time.monotonic() if now is None else now
         det_to_track = self._match(detections)
         seen = set()
         results = []
@@ -150,8 +276,7 @@ class FaceTracker:
             if di in det_to_track:
                 track = self.tracks[det_to_track[di]]
             else:
-                track = Track(centroid, size, deque(maxlen=self.smoothing),
-                              deque(maxlen=self.parallax_window), deque(maxlen=self.live_window))
+                track = Track(centroid, size, deque(maxlen=self.smoothing), deque(maxlen=self.live_window))
                 self.tracks.append(track)
             track.centroid, track.size, track.missed = centroid, size, 0
             track.history.append((det["identity"], det["similarity"], det.get("person_id")))
@@ -166,18 +291,18 @@ class FaceTracker:
             # Un autre visage a repris la piste (ex. « Inconnu » qui présente une photo
             # de « falibeta » au même endroit) : les preuves de vivacité ne valent plus.
             if track.evidence_for != identity:
-                track.parallax.clear()
                 track.live_scores.clear()
                 track.live_confirmed = False
+                track.challenge, track.challenge_failures, track.challenge_spoof = None, 0, False
                 track.evidence_for = identity
             coords = parallax_coords(det["kps"])
-            if coords is not None:
-                track.parallax.append(coords[0])
             # Score absent si le visage est trop près du bord : on attend une image exploitable.
             if det.get("live_score") is not None:
                 track.live_scores.append(det["live_score"])
 
-            liveness, progress, live_score = self._liveness(track)
+            known = identity not in (config.UNKNOWN_LABEL, config.SPOOF_LABEL)
+            liveness, progress, live_score, hint, direction = self._liveness(
+                track, None if coords is None else coords[0], (person_id or identity) if known else None, now)
             is_real = liveness in (LIVE, DISABLED)
             if liveness == SPOOF:
                 identity, person_id = config.SPOOF_LABEL, None
@@ -193,10 +318,13 @@ class FaceTracker:
                 "liveness": liveness,
                 "is_real": is_real,
                 "track_id": track.id,
-                # 0 -> 1 : part du relief requis déjà observée
+                # 0 -> 1 : part du défi déjà réussie
                 "liveness_progress": progress,
-                # consigne à afficher (épreuve active), None une fois la décision prise
-                "liveness_hint": TURN_HEAD_HINT if liveness == PENDING else None,
+                # consigne à afficher (défi en cours), None une fois la décision prise
+                "liveness_hint": hint,
+                # côté demandé en ce moment (« gauche » / « droite », du point de vue de
+                # la personne) : l'interface affiche la flèche du bon côté de l'écran
+                "challenge_direction": direction,
                 # médiane des scores du modèle InsightFace sur la piste (None sans modèle)
                 "live_score": live_score,
                 # "confirmed" = on peut enregistrer un pointage : identité connue,
@@ -212,20 +340,45 @@ class FaceTracker:
         self.tracks = [t for t in self.tracks if t.missed <= self.max_missed]
         return results
 
-    def _liveness(self, track: Track) -> tuple[str, float, float | None]:
-        """(statut, progression 0-1, médiane du modèle)."""
+    def _liveness(self, track: Track, a: float | None, key: str | None, now: float):
+        """(statut, progression 0-1, médiane du modèle, consigne, côté demandé).
+        `a` : position du nez sur cette image (None si points dégénérés) ; `key` :
+        identité connue (None pour un inconnu : pas de défi, il ne sera pas pointé)."""
         if not self.liveness:
-            return DISABLED, 1.0, None
+            return DISABLED, 1.0, None, None, None
         live_score = round(float(np.median(track.live_scores)), 4) if track.live_scores else None
         # Veto du modèle, même après validation : seulement sur une fenêtre complète
         # (une image isolée n'est pas fiable).
         if len(track.live_scores) >= self.live_window and live_score < self.spoof_threshold:
             track.live_confirmed = False
-            return SPOOF, 1.0, live_score
+            return SPOOF, 1.0, live_score, None, None
+        if track.challenge_spoof:
+            return SPOOF, 1.0, live_score, None, None
         if track.live_confirmed:
-            return LIVE, 1.0, live_score
-        observed = spread(track.parallax)
-        if observed >= self.parallax_threshold:
-            track.live_confirmed = True
-            return LIVE, 1.0, live_score
-        return PENDING, round(min(1.0, observed / self.parallax_threshold), 2), live_score
+            return LIVE, 1.0, live_score, None, None
+        if key is None:
+            return PENDING, 0.0, live_score, None, None
+        if self.guard.locked(key, now):
+            track.challenge = None          # au déblocage, nouveau défi depuis le début
+            return PENDING, 0.0, live_score, HINT_LOCKED, None
+        if track.challenge is None:
+            track.challenge = HeadTurnChallenge(self.challenge_steps, self.challenge_turn,
+                                                self.challenge_timeout_s, self.rng)
+        if a is None:                       # image inexploitable : on garde la dernière consigne
+            return PENDING, 0.0, live_score, HINT_LOOK, None
+        state = track.challenge.update(a, now)
+        if state.phase == "done":
+            track.live_confirmed, track.challenge = True, None
+            return LIVE, 1.0, live_score, None, None
+        if state.phase == "failed":
+            track.challenge_failures += 1
+            self.guard.record_failure(key, now)
+            track.challenge = None
+            if track.challenge_failures >= self.max_challenge_failures:
+                track.challenge_spoof = True
+                return SPOOF, 1.0, live_score, None, None
+            return PENDING, 0.0, live_score, HINT_LOOK, None
+        if state.phase == "timeout":        # personne inactive : nouveau défi, sans pénalité
+            track.challenge = None
+            return PENDING, 0.0, live_score, HINT_LOOK, None
+        return PENDING, state.progress, live_score, state.hint, state.direction

@@ -81,7 +81,7 @@ CREATE TABLE IF NOT EXISTS audit_log (
     timestamp  TEXT NOT NULL,
     actor      TEXT NOT NULL,      -- rôle de la session (admin, viewer) ou « ? »
     ip         TEXT,
-    action     TEXT NOT NULL,      -- login, login_failed, logout, enroll, rename, delete
+    action     TEXT NOT NULL,      -- login, login_failed, login_blocked, logout, enroll, rename, delete
     target_id  TEXT,               -- identifiant de la personne concernée
     detail     TEXT NOT NULL DEFAULT ''
 );
@@ -368,5 +368,8 @@ def backup_before_rebuild(store: LocalStore) -> Path | None:
     backup = store.path.with_suffix(store.path.suffix + ".bak")
     tmp = backup.with_suffix(backup.suffix + ".tmp")
     store.backup(tmp)
+    # Même protection que la base : la copie contient aussi les embeddings (biométrie).
+    with contextlib.suppress(OSError):
+        os.chmod(tmp, 0o600)
     shutil.move(str(tmp), str(backup))
     return backup

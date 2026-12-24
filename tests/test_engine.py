@@ -6,12 +6,13 @@ from core import config
 from core.engine import choose_consistent_faces, normalize_name
 
 
-@pytest.mark.parametrize("raw, expected", [("  Jean   Kouadio ", "Jean Kouadio"), ("N'Guessan", "N'Guessan")])
+@pytest.mark.parametrize("raw, expected", [("  Jean   Kouadio ", "Jean Kouadio"), ("N'Guessan", "N'Guessan"),
+                                           ("Alice K.", "Alice K"), ("Jean . ", "Jean")])
 def test_normalize_name_nettoie(raw, expected):
     assert normalize_name(raw) == expected
 
 
-@pytest.mark.parametrize("raw", ["", "../etc", ".cache", "a/b", "x" * 51, "Inconnu", "fraude detectee"])
+@pytest.mark.parametrize("raw", ["", "../etc", ".cache", "a/b", "x" * 51, "Inconnu", "fraude detectee", "..."])
 def test_normalize_name_refuse(raw):
     with pytest.raises(ValueError):
         normalize_name(raw)

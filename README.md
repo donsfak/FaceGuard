@@ -303,7 +303,7 @@ Autres scripts : `scripts/diagnostic_supabase.py` (vérifie la configuration Sup
 | Embeddings de visage, miniatures | base locale uniquement (`models/faceguard.sqlite3`) | données biométriques (RGPD art. 9) : **jamais envoyées dans le cloud** |
 | Photos d'enrôlement | `dataset/<nom>/` | ré-encodage complet possible |
 | Pointages et alertes | base locale, puis Supabase | une coupure réseau ne perd rien : les pointages en attente sont renvoyés toutes les 30 s |
-| Journal d'audit | base locale uniquement | qui (rôle, adresse IP) a enrôlé, renommé, retiré qui, et les connexions |
+| Journal d'audit | base locale uniquement | qui (rôle, adresse IP) a enrôlé, renommé, retiré qui, et les connexions, tentatives refusées comprises (une ligne par minute pendant un blocage) |
 
 Ces données ne sont jamais versionnées (`.gitignore`) ni copiées dans l'image Docker. Le
 consentement de chaque personne est demandé à l'enrôlement.
@@ -313,7 +313,8 @@ consentement de chaque personne est demandé à l'enrôlement.
 (la base locale utilise `secure_delete` : les octets supprimés ne restent pas dans le
 fichier). Ses pointages restent visibles, sans lien vers elle, jusqu'à la fin de leur durée
 de conservation. Attention : la copie `models/faceguard.sqlite3.bak` créée par
-`src/02_encode_faces.py` garde l'état d'avant le ré-encodage, à supprimer si besoin.
+`src/02_encode_faces.py` garde l'état d'avant le ré-encodage (lisible par le seul compte du serveur,
+comme la base), à supprimer si besoin.
 
 **Durée de conservation** : les pointages sont effacés après **90 jours**, en local et dans
 Supabase, et le journal d'audit après 365 jours (au démarrage du serveur puis chaque jour).

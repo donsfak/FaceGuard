@@ -191,6 +191,10 @@ Un mot de passe doit faire **au moins 12 caractères**. Sans mot de passe admin 
 chaque démarrage ; un mot de passe lecteur trop court désactive le compte lecteur. Le rôle est vérifié par le serveur (403 sinon) ; l'interface masque en
 plus ce que le lecteur ne peut pas faire.
 
+Après **5 mots de passe refusés en 5 minutes**, une adresse IP est bloquée (réponse 429)
+jusqu'à la fin de cette fenêtre. Les échecs sont inscrits au journal d'audit, et les
+tentatives refusées pendant le blocage aussi (une ligne par minute au plus).
+
 ```
 FACEGUARD_ADMIN_PASSWORD=un-mot-de-passe-long     # 12 caractères minimum
 FACEGUARD_VIEWER_PASSWORD=un-autre-mot-de-passe    # facultatif : compte lecteur
@@ -240,6 +244,11 @@ Le serveur vérifie ensuite que les photos montrent toutes la même personne (au
 exploitables) et que ce visage n'est pas déjà enregistré sous un autre nom. Saisir le nom
 d'une personne existante complète son profil.
 
+Le nom (50 caractères au plus) peut contenir des lettres, chiffres, espaces, tirets,
+apostrophes et points ; il sert aussi de nom de dossier (`dataset/<nom>/`). Les espaces en
+trop et un point final sont retirés (« Alice K. » devient « Alice K ») : Windows et les
+disques NTFS refusent un dossier qui finit par un point.
+
 ### API
 
 Tout `/api/*` exige une session, sauf `/api/session`. Le code de l'interface décrit ce
@@ -256,7 +265,7 @@ contrat dans [`frontend/src/api/types.ts`](frontend/src/api/types.ts).
 | POST | `/api/check-face` | admin | contrôle qualité d'une image |
 | POST | `/api/enrollments` | admin | enrôlement (8 à 10 photos) |
 | GET | `/api/logs` | connecté | pointages et statistiques du jour |
-| GET | `/api/audit` | admin | journal des actions (connexions, enrôlements, renommages, retraits) |
+| GET | `/api/audit` | admin | journal des actions (connexions et tentatives refusées, enrôlements, renommages, retraits) |
 | WS | `/ws/detect` | connecté | flux de reconnaissance du scanner |
 | GET | `/health` | public | état du serveur (détails si connecté) |
 

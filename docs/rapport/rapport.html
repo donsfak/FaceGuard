@@ -132,7 +132,7 @@
     <div class="stat"><b>12/12</b><span>personnes connues reconnues sur des photos d'un autre jour</span></div>
     <div class="stat"><b>0</b><span>faux positif sur 109 présentations d'inconnus</span></div>
     <div class="stat"><b>0 %</b><span>de fausses rotations d'une photo bougée face au défi aléatoire (simulation)</span></div>
-    <div class="stat"><b>143</b><span>tests automatisés (Python et interface), lancés à chaque modification</span></div>
+    <div class="stat"><b>147</b><span>tests automatisés (Python et interface), lancés à chaque modification</span></div>
   </div>
   <div class="foot">
     <strong>Rapport de projet personnel</strong> · Orange Digital Center · septembre 2026, mis à jour en décembre 2026<br>
@@ -147,7 +147,7 @@
   <h1>Le projet en une page</h1>
   <p class="lead">FaceGuard capte le flux d'une webcam, détecte tous les visages présents, reconnaît les personnes enregistrées et affiche un cadre et leur nom au-dessus de chaque visage, ou « Inconnu ». Il gère plusieurs personnes à la fois, vérifie qu'il s'agit d'un vrai visage et non d'une photo, et enregistre automatiquement les pointages de présence.</p>
   <p>Le projet a été mené en deux temps. De juillet à septembre : cadrage, première version avec dlib, migration vers InsightFace et FAISS, analyse du dataset, plateforme web, première refonte et évaluation. L'étape la plus instructive a été l'analyse du dataset : <strong>11 embeddings sur 99 appartenaient à la mauvaise personne</strong>, à cause de visages en arrière-plan ; les corriger a supprimé tous les faux positifs mesurés.</p>
-  <p>En décembre, une <strong>revue complète du code</strong> a conduit à une refonte : authentification et rôles, base de données locale qui garde les données biométriques sur la machine, interface réécrite en React et TypeScript, architecture en couches, 143 tests automatisés. Surtout, un test réel a montré que <strong>l'anti-fraude laissait passer une photo sur un téléphone tenu en main</strong> ; il a été remplacé par une épreuve de relief fondée sur une propriété géométrique. Comme une <strong>vidéo</strong> de la personne qui tourne la tête trompait encore cette épreuve, elle est devenue un <strong>défi aléatoire</strong> : le scanner tire au sort le côté vers lequel tourner la tête, à un moment imprévisible.</p>
+  <p>En décembre, une <strong>revue complète du code</strong> a conduit à une refonte : authentification et rôles, base de données locale qui garde les données biométriques sur la machine, interface réécrite en React et TypeScript, architecture en couches, 147 tests automatisés. Surtout, un test réel a montré que <strong>l'anti-fraude laissait passer une photo sur un téléphone tenu en main</strong> ; il a été remplacé par une épreuve de relief fondée sur une propriété géométrique. Comme une <strong>vidéo</strong> de la personne qui tourne la tête trompait encore cette épreuve, elle est devenue un <strong>défi aléatoire</strong> : le scanner tire au sort le côté vers lequel tourner la tête, à un moment imprévisible.</p>
   <p>Une revue de sécurité a ensuite durci la plateforme : en-têtes HTTP, sessions révocables, effacement définitif des données biométriques, durée de conservation, journal d'audit consultable par l'administrateur, versions des dépendances figées et auditées à chaque modification.</p>
   <div class="kpis">
     <div class="kpi"><b>97/97</b><span>photos reconnues en leave-one-out</span></div>
@@ -377,7 +377,7 @@
     <tr><td>Personnes (identifiant + nom)</td><td>base locale et Supabase</td><td>Le nom peut changer sans perdre l'historique</td></tr>
     <tr><td>Embeddings, miniatures</td><td><strong>base locale uniquement</strong></td><td>Données biométriques (RGPD art. 9) : jamais envoyées dans le cloud</td></tr>
     <tr><td>Pointages et alertes</td><td>base locale, puis Supabase</td><td>Une coupure réseau ne perd rien</td></tr>
-    <tr><td>Journal d'audit</td><td>base locale uniquement</td><td>Qui a enrôlé, renommé, retiré qui, et les connexions (étape 09)</td></tr>
+    <tr><td>Journal d'audit</td><td>base locale uniquement</td><td>Qui a enrôlé, renommé, retiré qui, et les connexions, tentatives refusées comprises (étape 09)</td></tr>
   </table>
 </section>
 
@@ -398,8 +398,8 @@ tests/       tests Python · frontend/src/**/*.test.ts : tests de l'interface</p
 
   <h2>Qualité</h2>
   <div class="kpis three">
-    <div class="kpi"><b>116</b><span>tests Python : moteur, base locale, défi anti-fraude, pointages, API, rôles, sécurité, services</span></div>
-    <div class="kpi"><b>27</b><span>tests de l'interface (Vitest), dont la connexion du scanner et le sens des flèches</span></div>
+    <div class="kpi"><b>119</b><span>tests Python : moteur, base locale, défi anti-fraude, pointages, API, rôles, sécurité, services</span></div>
+    <div class="kpi"><b>28</b><span>tests de l'interface (Vitest), dont la connexion du scanner et le sens des flèches</span></div>
     <div class="kpi"><b>3</b><span>vérifications automatiques (GitHub Actions) à chaque modification : Python, interface, image Docker</span></div>
   </div>
   <p>Les tests n'ont pas besoin du vrai modèle d'IA : un faux détecteur rend leurs résultats rapides et reproductibles. Chaque bug corrigé a son test, écrit de façon à échouer sur l'ancien code.</p>
@@ -486,7 +486,7 @@ tests/       tests Python · frontend/src/**/*.test.ts : tests de l'interface</p
   <div class="grid2">
     <div class="card"><h3>Le navigateur et le serveur</h3><p>En-têtes de sécurité : le navigateur n'exécute que les scripts du site (CSP), la plateforme ne peut pas être affichée dans une autre page, les réponses de l'API ne restent pas en cache. Les sessions sont tenues par le serveur : une déconnexion les révoque aussitôt, même pour un scanner ouvert. Au plus 4 scanners à la fois et 20 images par seconde ; mots de passe d'au moins 12 caractères.</p></div>
     <div class="card"><h3>Données personnelles</h3><p>Retirer une personne <strong>efface définitivement</strong> ses photos, ses empreintes de visage et sa miniature : la base écrase les données supprimées au lieu de seulement les marquer comme libres. Les pointages sont conservés 90 jours et le journal d'audit 365 jours, puis effacés automatiquement.</p></div>
-    <div class="card"><h3>Journal d'audit</h3><p>Chaque action sensible est enregistrée avec son auteur (rôle, adresse IP) : connexions, échecs de connexion, enrôlements, renommages, retraits. L'administrateur le consulte sur une page dédiée, avec recherche et filtres.</p></div>
+    <div class="card"><h3>Journal d'audit</h3><p>Chaque action sensible est enregistrée avec son auteur (rôle, adresse IP) : connexions, échecs de connexion, tentatives refusées pendant un blocage (après 5 échecs en 5 minutes), enrôlements, renommages, retraits. L'administrateur le consulte sur une page dédiée, avec recherche et filtres.</p></div>
     <div class="card"><h3>Dépendances</h3><p>Versions exactes de toutes les dépendances (64 paquets pour le serveur), auditées contre les failles connues à chaque modification et chaque semaine (<code>pip-audit</code>, <code>npm audit</code>). Dependabot propose les mises à jour ; chacune est relue, et refusée si elle casse une dépendance (par exemple une version que Supabase n'accepte pas).</p></div>
   </div>
   <div class="callout"><h3>Une leçon : les droits de fichiers ne suffisent pas</h3>
@@ -596,7 +596,7 @@ cd web &amp;&amp; uvicorn app:app --host 127.0.0.1 --port 8001 --ws-max-size 300
     <tr><td><code>/scanner</code></td><td>Reconnaissance en direct depuis la webcam du navigateur</td><td>admin, lecteur</td></tr>
     <tr><td><code>/people</code></td><td>Personnes enregistrées ; renommage et retrait</td><td>lecture : tous ; modification : admin</td></tr>
     <tr><td><code>/register</code></td><td>Enrôlement : 8 à 10 photos (caméra guidée et/ou import)</td><td>admin</td></tr>
-    <tr><td><code>/audit</code></td><td>Journal d'audit : connexions, enrôlements, renommages, retraits</td><td>admin</td></tr>
+    <tr><td><code>/audit</code></td><td>Journal d'audit : connexions et tentatives refusées, enrôlements, renommages, retraits</td><td>admin</td></tr>
   </table>
   <h2>Scripts</h2>
   <pre class="code"><span class="c"># 1. Photographier une personne (qui a donné son accord)</span>

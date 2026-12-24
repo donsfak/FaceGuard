@@ -11,12 +11,16 @@ Corrections par rapport à la version précédente :
   - une personne n'est pointée qu'une fois par fenêtre (30 min par défaut,
     avant : toutes les 10 s) et les tentatives de fraude sont enregistrées
     (avant : jamais, la carte « Alertes » restait à 0) ;
-  - la connexion exige une session opérateur et une origine de ce site.
+  - la connexion exige une session opérateur et une origine de ce site ; la
+    session est revérifiée à chaque image (déconnexion = scanner coupé) ;
+  - au plus FACEGUARD_MAX_SCANNERS scanners ouverts en même temps et 20 images
+    par seconde par scanner : un client ne peut pas saturer le processeur.
 """
 
 import asyncio
 import base64
 import binascii
+import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -30,6 +34,11 @@ from core.attendance import SPOOF_STATUS, AttendanceGate
 from core.tracking import FaceTracker
 
 MAX_FRAME_BYTES = 2_000_000
+MAX_SCANNERS = int(os.getenv("FACEGUARD_MAX_SCANNERS", "4"))
+# L'interface envoie l'image suivante 60 ms après chaque réponse : 20 images/s
+# laisse de la marge à un client normal et freine un client qui inonde le serveur.
+MIN_FRAME_INTERVAL_S = 0.05
+_open_scanners = 0
 gate = AttendanceGate(window_seconds=config.ATTENDANCE_WINDOW_MINUTES * 60)
 # L'écriture en base part dans un thread dédié : un Supabase lent ne ralentit pas la vidéo.
 _db_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="db")
@@ -73,12 +82,17 @@ def _write_log(repo, name, liveness, similarity, person_id):
 
 
 async def websocket_endpoint(websocket: WebSocket, engine, repo):
+    global _open_scanners
     await websocket.accept()
     if not (auth.is_authenticated(websocket) and auth.same_origin(websocket)):
         # Fermé APRÈS accept() : sinon le navigateur ne voit qu'un code 1006
         # générique et ne peut pas renvoyer vers la page de connexion.
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
+    if _open_scanners >= MAX_SCANNERS:
+        await websocket.close(code=status.WS_1013_TRY_AGAIN_LATER, reason="trop de scanners ouverts")
+        return
+    _open_scanners += 1
     tracker = FaceTracker()
     print("[WS] Client connecté.")
 
@@ -90,8 +104,16 @@ async def websocket_endpoint(websocket: WebSocket, engine, repo):
         return results, (time.perf_counter() - t0) * 1000
 
     try:
+        last_frame = 0.0
         while True:
             data = await websocket.receive_text()
+            if not auth.is_authenticated(websocket):
+                await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+                return
+            wait = last_frame + MIN_FRAME_INTERVAL_S - time.monotonic()
+            if wait > 0:
+                await asyncio.sleep(wait)
+            last_frame = time.monotonic()
             frame = decode_frame(data)
             if frame is None:
                 await websocket.send_json({"faces": [], "error": "image invalide"})
@@ -108,3 +130,5 @@ async def websocket_endpoint(websocket: WebSocket, engine, repo):
                 await websocket.send_json({"faces": [], "error": "erreur de traitement"})
     except WebSocketDisconnect:
         print("[WS] Client déconnecté.")
+    finally:
+        _open_scanners -= 1

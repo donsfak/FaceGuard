@@ -7,7 +7,10 @@ Principe, volontairement simple pour un poste de contrôle :
       * admin   (FACEGUARD_ADMIN_PASSWORD)  : tout, y compris enrôler, renommer, retirer ;
       * lecteur (FACEGUARD_VIEWER_PASSWORD, facultatif) : tableau de bord, liste des
         personnes et scanner — le poste de pointage, sans toucher à la base ;
-  - après connexion, une session signée dans un cookie HttpOnly, SameSite=Strict ;
+  - mots de passe d'au moins 12 caractères (sinon ignorés, voir _load_password) ;
+  - après connexion, une session signée dans un cookie HttpOnly, SameSite=Strict,
+    ET enregistrée côté serveur : la déconnexion la révoque vraiment (un cookie
+    copié avant ne sert plus à rien) ; un redémarrage du serveur les révoque toutes ;
   - toute l'API (/api/*) exige la session, sauf /api/session (connexion) ; les
     fichiers de l'interface React et /health sont publics (ils ne contiennent aucune donnée) ;
   - protection CSRF : toute requête qui modifie quelque chose (POST...) doit
@@ -37,6 +40,9 @@ from starlette.requests import HTTPConnection
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
 SESSION_KEY = "operator"
+SESSION_ID_KEY = "sid"
+SESSION_MAX_AGE_S = 12 * 3600
+MIN_PASSWORD_LENGTH = 12
 PROTECTED_PREFIX = "/api/"
 PUBLIC_PATHS = {"/api/session"}
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
@@ -53,25 +59,75 @@ class Role(str, Enum):
 
 def _load_password() -> str:
     password = os.getenv("FACEGUARD_ADMIN_PASSWORD", "")
-    if password:
+    if len(password) >= MIN_PASSWORD_LENGTH:
         return password
-    # Pas de mot de passe configuré : on en génère un pour cette exécution
+    # Mot de passe absent ou trop court : on en génère un pour cette exécution
     # plutôt que de laisser la plateforme ouverte (même principe que Jupyter).
+    reason = "absent de web/.env" if not password else f"trop court (moins de {MIN_PASSWORD_LENGTH} caractères)"
     password = secrets.token_urlsafe(12)
-    print(f"[AUTH] FACEGUARD_ADMIN_PASSWORD absent de web/.env -> mot de passe temporaire : {password}")
+    print(f"[AUTH] FACEGUARD_ADMIN_PASSWORD {reason} -> mot de passe temporaire : {password}")
+    return password
+
+
+def _load_viewer_password(admin_password: str) -> str:
+    """Facultatif : sans lui, seul l'administrateur peut se connecter."""
+    password = os.getenv("FACEGUARD_VIEWER_PASSWORD", "")
+    if not password:
+        return ""
+    if len(password) < MIN_PASSWORD_LENGTH:
+        print(f"[AUTH] FACEGUARD_VIEWER_PASSWORD trop court (moins de {MIN_PASSWORD_LENGTH} caractères) : "
+              "compte lecteur désactivé.")
+        return ""
+    if password == admin_password:
+        print("[AUTH] FACEGUARD_VIEWER_PASSWORD identique au mot de passe admin : compte lecteur désactivé.")
+        return ""
     return password
 
 
 ADMIN_PASSWORD = _load_password()
-# Facultatif : sans lui, seul l'administrateur peut se connecter.
-VIEWER_PASSWORD = os.getenv("FACEGUARD_VIEWER_PASSWORD", "")
-if VIEWER_PASSWORD and VIEWER_PASSWORD == ADMIN_PASSWORD:
-    print("[AUTH] FACEGUARD_VIEWER_PASSWORD identique au mot de passe admin : compte lecteur désactivé.")
-    VIEWER_PASSWORD = ""
-# Sans clé fixe, les sessions sont simplement invalidées à chaque redémarrage.
+VIEWER_PASSWORD = _load_viewer_password(ADMIN_PASSWORD)
+# Clé de signature du cookie. Sans clé fixe, une clé aléatoire est tirée à chaque
+# démarrage (sans conséquence : un redémarrage ferme de toute façon les sessions).
 SECRET_KEY = os.getenv("FACEGUARD_SECRET_KEY") or secrets.token_urlsafe(32)
 # À activer derrière HTTPS (production) : le cookie n'est alors jamais envoyé en clair.
 SECURE_COOKIES = os.getenv("FACEGUARD_SECURE_COOKIES", "0") == "1"
+
+
+class SessionRegistry:
+    """Sessions ouvertes, gardées en mémoire. Le cookie signé prouve seulement que le
+    serveur l'a émis ; c'est ce registre qui dit si la session est encore valable
+    (déconnexion = révocation immédiate, y compris pour un scanner déjà ouvert)."""
+
+    def __init__(self, max_age_s: float = SESSION_MAX_AGE_S):
+        self.max_age_s = max_age_s
+        self._expiry: dict[str, float] = {}
+        self._lock = threading.Lock()
+
+    def open(self) -> str:
+        sid = secrets.token_urlsafe(24)
+        with self._lock:
+            now = time.time()
+            # Ménage des sessions expirées (jamais fermées par une déconnexion).
+            self._expiry = {k: t for k, t in self._expiry.items() if t > now}
+            self._expiry[sid] = now + self.max_age_s
+        return sid
+
+    def active(self, sid: object) -> bool:
+        if not isinstance(sid, str):
+            return False
+        with self._lock:
+            return self._expiry.get(sid, 0) > time.time()
+
+    def revoke(self, sid: object):
+        with self._lock:
+            self._expiry.pop(sid, None)
+
+    def clear(self):
+        with self._lock:
+            self._expiry.clear()
+
+
+sessions = SessionRegistry()
 
 
 class LoginThrottle:
@@ -93,6 +149,10 @@ class LoginThrottle:
     def record_failure(self, ip: str):
         with self._lock:
             now = time.time()
+            if len(self._failures) > 10_000:
+                # Beaucoup d'adresses différentes : on oublie celles sans échec récent
+                # (sinon la mémoire grandirait sans limite).
+                self._failures = {k: v for k, v in self._failures.items() if v and now - v[-1] < self.window_s}
             self._recent(ip, now).append(now)
 
     def reset(self, ip: str):
@@ -114,11 +174,10 @@ def check_password(candidate: str) -> Role | None:
 
 
 def session_role(conn: HTTPConnection) -> Role | None:
-    value = conn.session.get(SESSION_KEY)
-    if value is True:            # session ouverte avant l'arrivée des rôles : c'était l'admin
-        return Role.ADMIN
+    if not sessions.active(conn.session.get(SESSION_ID_KEY)):
+        return None
     try:
-        return Role(value) if value else None
+        return Role(conn.session.get(SESSION_KEY))
     except ValueError:
         return None
 
@@ -128,8 +187,15 @@ def is_authenticated(conn: HTTPConnection) -> bool:
 
 
 def open_session(request: Request, role: Role):
-    request.session.clear()
+    # Nouvel identifiant à chaque connexion : un identifiant connu d'avance ne sert à rien.
+    close_session(request)
+    request.session[SESSION_ID_KEY] = sessions.open()
     request.session[SESSION_KEY] = role.value
+
+
+def close_session(request: Request):
+    sessions.revoke(request.session.get(SESSION_ID_KEY))
+    request.session.clear()
 
 
 def require_admin(request: Request) -> None:

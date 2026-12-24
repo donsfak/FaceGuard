@@ -121,7 +121,8 @@ export default function ScannerPage() {
         if (ev.code === 1008) { window.dispatchEvent(new Event(UNAUTHORIZED_EVENT)); return; }  // session expirée
         l.attempts++;
         const delay = Math.min(1000 * l.attempts, 5000);
-        setLive({ kind: 'down', text: `IA déconnectée — nouvelle tentative dans ${Math.round(delay / 1000)} s` });
+        const reason = ev.code === 1013 ? 'Trop de scanners ouverts' : 'IA déconnectée';  // limite du serveur
+        setLive({ kind: 'down', text: `${reason} — nouvelle tentative dans ${Math.round(delay / 1000)} s` });
         l.reconnectTimer = window.setTimeout(connect, delay);
       };
       ws.onmessage = ev => {

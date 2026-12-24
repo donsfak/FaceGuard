@@ -18,7 +18,7 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM"]
 ignore = ["E741", "B008", "B905"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["core", "auth", "database", "deps", "engine", "routers", "services"]
+known-first-party = ["core", "app", "auth", "database", "deps", "engine", "headers", "routers", "services"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

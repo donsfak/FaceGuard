@@ -1,5 +1,5 @@
 import { render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter } from 'react-router';
 import { AuthProvider } from '../hooks/useAuth';
 import { Layout } from './Layout';
 
@@ -9,7 +9,7 @@ function renderAs(role: 'admin' | 'viewer') {
     json: () => Promise.resolve(path === '/api/session' ? { authenticated: true, role } : { status: 'ok', people: 3 }),
   })) as unknown as typeof fetch;
   render(
-    <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <MemoryRouter>
       <AuthProvider><Layout><p>contenu</p></Layout></AuthProvider>
     </MemoryRouter>,
   );

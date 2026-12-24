@@ -43,8 +43,19 @@ export function isAlert(status: string | null | undefined): boolean {
   return /SPOOF|FRAUDE/i.test(status ?? '');
 }
 
-/** Redirection après connexion : chemin local uniquement ("//site" et "/\site" refusés). */
+const SAFE_BASE = 'http://faceguard.invalid';
+
+/** Redirection après connexion : chemin de ce site uniquement. Plutôt que de deviner les
+ *  pièges (« //site », « /\site », tabulation ou retour à la ligne que le navigateur
+ *  supprime : « /\t/site » devient « //site »), on laisse l'analyseur d'URL du navigateur
+ *  trancher : la cible doit rester sur la même origine qu'une adresse de base fictive. */
 export function safeNext(target: string | null | undefined): string {
-  if (target && target.startsWith('/') && !target.startsWith('//') && !target.startsWith('/\\')) return target;
-  return '/';
+  if (!target || !target.startsWith('/')) return '/';
+  try {
+    const url = new URL(target, SAFE_BASE);
+    if (url.origin !== SAFE_BASE) return '/';
+    return url.pathname + url.search + url.hash;
+  } catch {
+    return '/';
+  }
 }

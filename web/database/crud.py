@@ -15,7 +15,7 @@ entre les deux ni reprise en cas d'échec.
 from __future__ import annotations
 
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from core.store import LocalStore, Person
 from database import client as db_client
@@ -112,7 +112,7 @@ class Repository:
             return local, True
         try:
             (self.client.table("attendance_logs").delete()
-             .lt("timestamp", cutoff.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")).execute())
+             .lt("timestamp", cutoff.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")).execute())
         except Exception as exc:
             self._fail(exc)
             return local, False
@@ -195,7 +195,7 @@ class Repository:
         if self.client is not None:
             try:
                 data = (self.client.table("attendance_logs").select("*")
-                        .gte("timestamp", start.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+                        .gte("timestamp", start.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"))
                         .order("timestamp", desc=True).limit(limit).execute().data)
                 self._ok()
                 return data

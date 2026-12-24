@@ -26,7 +26,7 @@ import os
 import secrets
 import threading
 import time
-from enum import Enum
+from enum import StrEnum
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -54,7 +54,7 @@ MAX_FAILURES = 5
 FAILURE_WINDOW_S = 300
 
 
-class Role(str, Enum):
+class Role(StrEnum):
     ADMIN = "admin"
     VIEWER = "viewer"
 

@@ -6,7 +6,7 @@
 //    vérifiées une par une (/api/check-face, mode "import").
 // Enfin envoi à /api/enrollments, qui vérifie que toutes les photos montrent la même personne.
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { api, ApiError } from '../api/client';
 import type { CheckFaceResult, Rejection } from '../api/types';
 import { Icon } from '../components/Icon';

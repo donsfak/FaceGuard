@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import threading
 import time
-from datetime import datetime, timezone, tzinfo
+from datetime import UTC, datetime, tzinfo
 from zoneinfo import ZoneInfo
 
 SPOOF_STATUS = "SPOOF (Photo)"
@@ -54,7 +54,7 @@ class AttendanceGate:
         et la même personne était pointée une seconde fois. Retourne le nombre
         de personnes restaurées."""
         now = time.time() if now is None else now
-        start = datetime.fromtimestamp(now - self.window_seconds, tz=timezone.utc)
+        start = datetime.fromtimestamp(now - self.window_seconds, tz=UTC)
         restored = 0
         # attendance_since : du plus récent au plus ancien -> on garde le plus récent par personne.
         for row in store.attendance_since(start):
@@ -87,9 +87,9 @@ def local_tz(name: str = "") -> tzinfo:
 
 def day_start_utc(tz: tzinfo, now: datetime | None = None) -> datetime:
     """Minuit du jour courant dans le fuseau `tz`, exprimé en UTC."""
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     local_midnight = now.astimezone(tz).replace(hour=0, minute=0, second=0, microsecond=0)
-    return local_midnight.astimezone(timezone.utc)
+    return local_midnight.astimezone(UTC)
 
 
 def parse_timestamp(value) -> datetime | None:

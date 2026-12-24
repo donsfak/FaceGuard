@@ -4,11 +4,11 @@
 name = "faceguard"
 version = "0.2.0"
 description = "Détection et reconnaissance faciale en temps réel (InsightFace + FAISS + FastAPI)"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 
 [tool.ruff]
 line-length = 140
-target-version = "py310"
+target-version = "py312"
 extend-exclude = ["venv", ".venv", "web/venv"]
 
 [tool.ruff.lint]

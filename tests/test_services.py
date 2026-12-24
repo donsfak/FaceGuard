@@ -1,5 +1,7 @@
 """Services métier testés sans HTTP (c'est l'intérêt de les avoir sortis des routes)."""
 
+from datetime import UTC
+
 import pytest
 
 from services.errors import Conflict, InvalidInput, NotFound
@@ -66,11 +68,11 @@ def _old_and_recent(store, now):
 
 
 def test_duree_de_conservation_local_et_supabase(store):
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     from conftest import FakeSupabase
 
-    now = datetime(2026, 12, 24, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 24, tzinfo=UTC)
     supabase = FakeSupabase()
     _old_and_recent(store, now)
     repo_service = _retention(store, supabase, attendance_days=90, audit_days=365)
@@ -85,20 +87,20 @@ def test_duree_de_conservation_local_et_supabase(store):
 
 
 def test_duree_de_conservation_supabase_injoignable(store):
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     from conftest import FakeSupabase
 
-    now = datetime(2026, 12, 24, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 24, tzinfo=UTC)
     _old_and_recent(store, now)
     report = _retention(store, FakeSupabase(fail=True), attendance_days=90).purge(now)
     assert report["attendance"] == 1 and report["supabase_ok"] is False      # le local est quand même purgé
 
 
 def test_duree_de_conservation_desactivee(store):
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    now = datetime(2026, 12, 24, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 24, tzinfo=UTC)
     _old_and_recent(store, now)
     store.add_audit("admin", "delete")
     assert _retention(store, attendance_days=0, audit_days=0).purge(now) == {

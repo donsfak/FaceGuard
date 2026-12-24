@@ -22,7 +22,6 @@ LOCAL_DB_PATH = Path(os.getenv("FACE_LOCAL_DB_PATH", MODELS_DIR / "faceguard.sql
 # Ancienne base .npz : importée automatiquement dans LOCAL_DB_PATH si celle-ci est vide.
 ENCODINGS_PATH = Path(os.getenv("FACE_ENCODINGS_PATH", MODELS_DIR / "encodings_arcface.npz"))
 DOCS_DIR = Path(os.getenv("FACE_DOCS_DIR", ROOT_DIR / "docs"))
-UNKNOWN_DIR = DOCS_DIR / "unknown_faces"
 # Ancien journal CSV des pointages : importé avec la base .npz.
 RECOGNITION_LOG = DOCS_DIR / "recognition_log.csv"
 

@@ -4,7 +4,7 @@ export type Facing = 'user' | 'environment';
 
 /** Message lisible pour une erreur getUserMedia ; `fallback` est ajouté quand une
  *  autre voie existe (ex. « ou importez des photos » sur la page d'enrôlement). */
-export function cameraError(err: unknown, fallback = ''): string {
+function cameraError(err: unknown, fallback = ''): string {
   const name = (err as { name?: string } | null)?.name;
   const tail = fallback ? `, ${fallback}` : ' puis réessayez';
   switch (name) {

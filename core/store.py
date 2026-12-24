@@ -259,12 +259,6 @@ class LocalStore:
         vectors = np.frombuffer(b"".join(r["vector"] for r in rows), dtype=np.float32).reshape(-1, EMBEDDING_DIM)
         return vectors.copy(), [r["id"] for r in rows], [r["display_name"] for r in rows]
 
-    def person_vectors(self, person_id: str) -> np.ndarray:
-        rows = self._query("SELECT vector FROM embeddings WHERE person_id = ?", (person_id,))
-        if not rows:
-            return np.zeros((0, EMBEDDING_DIM), dtype=np.float32)
-        return np.frombuffer(b"".join(r["vector"] for r in rows), dtype=np.float32).reshape(-1, EMBEDDING_DIM).copy()
-
     def replace_all_embeddings(self, names: list[str], vectors: np.ndarray, source: str):
         """Ré-encodage complet du dataset (src/02_encode_faces.py) : la galerie devient
         exactement le dataset. Les personnes existantes gardent leur identifiant

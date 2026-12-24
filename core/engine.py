@@ -243,11 +243,6 @@ class FaceEngine:
                 index.add(encodings)
                 self.index = index
 
-    def people(self) -> dict[str, int]:
-        """{nom: nombre d'embeddings} pour chaque personne de la galerie en mémoire."""
-        with self._db_lock:
-            return dict(sorted(Counter(self.names).items(), key=lambda kv: kv[0].lower()))
-
     def canonical_name(self, name: str) -> str:
         """Réutilise l'orthographe existante si le nom est déjà connu à la casse près
         (évite d'avoir 'falibeta' et 'Falibeta' comme deux personnes différentes)."""
@@ -370,11 +365,6 @@ class FaceEngine:
                 result["live_score"] = None if score is None else round(score, 4)
             results.append(result)
         return results
-
-    def embed_largest_face(self, image_bgr: np.ndarray):
-        """Embedding du visage principal d'une photo, ou None si aucun visage."""
-        face = largest_face(self.detect(image_bgr))
-        return None if face is None else face.normed_embedding.astype(np.float32)
 
 
 def load_liveness_model(gpu: bool = False):

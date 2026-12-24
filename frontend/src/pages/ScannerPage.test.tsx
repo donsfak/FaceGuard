@@ -18,6 +18,9 @@ class FakeSocket {
 
 beforeEach(() => {
   FakeSocket.instances = [];
+  // Les réglages (effet miroir, points du visage) sont gardés dans localStorage, que
+  // jsdom partage entre les tests du fichier : chaque test part des réglages par défaut.
+  localStorage.clear();
   vi.stubGlobal('WebSocket', FakeSocket);
   // jsdom n'a ni canvas 2D ni caméra : le minimum pour que la page s'affiche.
   const ctx = new Proxy({ canvas: { width: 640, height: 480 } }, {
@@ -26,7 +29,11 @@ beforeEach(() => {
   HTMLCanvasElement.prototype.getContext = vi.fn(() => ctx) as unknown as HTMLCanvasElement['getContext'];
   globalThis.fetch = vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ logs: [] }) })) as unknown as typeof fetch;
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  // Ici et non en fin de test : un test en échec ne laisse pas les faux minuteurs aux suivants.
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 function renderScanner() {
   render(
@@ -61,7 +68,6 @@ it("une connexion fermée en quittant la page ne se reconnecte pas", async () =>
   first.onclose?.({ code: 1006 });           // l'événement « close » arrive après le nettoyage
   vi.advanceTimersByTime(10000);
   expect(FakeSocket.instances).toHaveLength(1);
-  vi.useRealTimers();
 });
 
 it("défi anti-rejeu : consigne du serveur et flèche du côté demandé, selon l'effet miroir", async () => {

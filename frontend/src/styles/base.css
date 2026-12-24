@@ -60,11 +60,9 @@ p { margin: 0; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 .skip-link { position: absolute; left: -999px; top: 8px; z-index: 100; background: var(--accent); color: var(--accent-ink); padding: 8px 14px; border-radius: var(--radius-sm); font-weight: 600; }
 .skip-link:focus { left: 8px; }
-.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 .icon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
 .icon-lg { width: 22px; height: 22px; }
-.icon-fill { fill: currentColor; stroke: none; }
 
 /* ------------------------------------------------------------------ shell */
 .app-shell { display: grid; grid-template-columns: var(--sidebar-w) 1fr; min-height: 100vh; }
@@ -174,12 +172,9 @@ p { margin: 0; }
 
 /* ------------------------------------------------------------------ cards */
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
-.card-pad { padding: 20px; }
 .card-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--border); }
 .card-header h2 { display: flex; align-items: center; gap: 8px; }
-.card-body { padding: 16px 20px; }
 .muted { color: var(--muted); }
-.faint { color: var(--faint); }
 .mono { font-family: var(--font-mono); }
 
 /* ----------------------------------------------------------------- badges */

@@ -32,15 +32,15 @@ def test_identify_renvoie_l_identifiant(engine, store, base_vectors):
 
 def test_ajout_renommage_suppression(engine, store):
     carla = engine.add_person("carla", [unit(np.random.default_rng(3).normal(size=512))] * 3)
-    assert engine.people()["carla"] == 3
+    assert engine.names.count("carla") == 3
     # Même personne à la casse près : complète le profil au lieu d'en créer un second.
     assert engine.add_person("Carla", [unit(np.random.default_rng(4).normal(size=512))]).id == carla.id
     renamed = engine.rename_person(carla.id, "Carla Kouassi")
-    assert renamed.id == carla.id and engine.people()["Carla Kouassi"] == 4
+    assert renamed.id == carla.id and engine.names.count("Carla Kouassi") == 4
     with pytest.raises(ValueError):
         engine.rename_person(carla.id, "alice")              # nom déjà pris
     assert engine.remove_person(carla.id) == 4
-    assert "Carla Kouassi" not in engine.people() and store.get_person(carla.id) is None
+    assert "Carla Kouassi" not in engine.names and store.get_person(carla.id) is None
 
 
 def test_galerie_en_memoire_pour_l_evaluation(base_vectors):

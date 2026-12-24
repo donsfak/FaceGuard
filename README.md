@@ -421,7 +421,7 @@ request, et chaque lundi pour l'audit.
   chaque semaine une PR par écosystème (Python, interface, actions GitHub) ; rien n'est
   fusionné sans passer la CI. Côté plateforme web, il met à jour les versions exactes de
   `web/requirements-lock.txt` (ce qu'installe l'image), sans toucher aux versions minimales
-  de `web/requirements.txt`. httpx reste en 0.28 : les paquets de supabase refusent la 0.29.
+  de `web/requirements.txt`. httpx reste en 0.28 et websockets en 15 : les paquets de supabase refusent les versions suivantes.
 
 ## Organisation du code
 

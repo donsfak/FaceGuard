@@ -60,6 +60,8 @@ Les visages ont été pixelisés dans ces captures (données personnelles).
 
 ## Démarrage rapide
 
+> Avant d’exécuter FaceGuard, demandez l’autorisation écrite de donsfak conformément à la [licence propriétaire](LICENSE).
+
 Prérequis : Python 3.12, Node.js 22 (pour compiler l'interface ; `nvm use` le choisit grâce à `.nvmrc`, et `npm ci` refuse une version trop ancienne), une webcam.
 
 ```bash

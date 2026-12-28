@@ -507,3 +507,13 @@ models/                 base locale faceguard.sqlite3 (non versionnée : donnée
   commercial exigerait une licence InsightFace ou d'autres modèles.
 - **Données biométriques** : consentement obligatoire, photos et embeddings à ne pas publier,
   droit de retrait via la page **Personnes**.
+
+## Licence
+
+Copyright © 2026 donsfak. Tous droits réservés.
+
+La [licence propriétaire de FaceGuard](LICENSE) autorise la consultation et
+la copie locale pour étude personnelle. Pour exécuter, modifier ou redistribuer
+le logiciel, demandez au préalable l’autorisation écrite de
+[donsfak](https://github.com/donsfak). Les modèles et dépendances tiers
+conservent leurs propres conditions.

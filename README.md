@@ -421,8 +421,11 @@ cd frontend && npm run typecheck && npm test   # TypeScript strict + Vitest
 ```
 
 La CI GitHub ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) lance tout cela, plus
-la compilation de l'interface et la construction de l'image Docker, à chaque push et pull
-request, et chaque lundi pour l'audit.
+la compilation de l'interface et la construction de l'image Docker, sur les pull requests,
+à chaque push sur `main` et chaque lundi pour l'audit.
+
+Voir le [workflow GitHub et les sept tests de protection](docs/workflow_github.md)
+pour les conditions de fusion et les résultats des essais.
 
 ### Dépendances et failles connues
 

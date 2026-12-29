@@ -424,8 +424,10 @@ La CI GitHub ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) lance tout
 la compilation de l'interface et la construction de l'image Docker, sur les pull requests,
 à chaque push sur `main` et chaque lundi pour l'audit.
 
-Voir le [workflow GitHub et les sept tests de protection](docs/workflow_github.md)
-pour les conditions de fusion et les résultats des essais.
+Le [guide du workflow GitHub](docs/workflow_github.md) présente les conditions de fusion
+et les huit scénarios vérifiés. Les sept premiers portent sur les protections et le nettoyage
+des branches de FaceGuard. Le [test Dependabot](docs/workflow_github.md#test-dependabot)
+vérifie la création automatique d’une PR de sécurité dans un dépôt isolé.
 
 ### Dépendances et failles connues
 

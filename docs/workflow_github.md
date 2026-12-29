@@ -44,10 +44,10 @@ En cas d’échec, ouvrir le journal du contrôle, corriger la cause et pousser 
 Même si GitHub indique `MERGEABLE` (aucun conflit Git), les règles peuvent encore bloquer la fusion.
 Vérifier aussi `mergeStateStatus` et les conversations ouvertes.
 
-## Sept scénarios vérifiés
+## Huit scénarios vérifiés
 
-Ces essais ponctuels ont été réalisés avec `main` au commit `f22bc11`.
-Ils ne sont pas rejoués par la CI. Les états de fusion des PR #34 à #36 ont été relevés avant leur fermeture.
+Les sept premiers essais ont été réalisés sur FaceGuard avec `main` au commit `f22bc11`.
+La CI ne rejoue aucun des huit scénarios. Les états de fusion des PR #34 à #36 ont été relevés avant leur fermeture.
 
 | N° | Scénario et méthode | Résultat observé |
 | --- | --- | --- |
@@ -58,6 +58,7 @@ Ils ne sont pas rejoués par la CI. Les états de fusion des PR #34 à #36 ont �
 | 5 | [PR #35](https://github.com/donsfak/FaceGuard/pull/35) avec trois commits de retard, sans conflit ni fil ouvert | `BEHIND` malgré la CI verte, puis `CLEAN` après actualisation et nouvelle CI verte. |
 | 6 | [PR #36](https://github.com/donsfak/FaceGuard/pull/36) à jour avec une conversation ouverte et la CI verte | `BLOCKED`, puis `CLEAN` après résolution du fil sur le même commit. |
 | 7 | [PR #37](https://github.com/donsfak/FaceGuard/pull/37) fusionnée entre deux branches temporaires sans option de suppression | La source a disparu de `git ls-remote --heads origin` avant le nettoyage manuel de la cible. |
+| 8 | [Test Dependabot](#test-dependabot) dans un dépôt privé isolé avec `idna==3.14` | Alerte de sécurité, puis ouverture automatique par `dependabot[bot]` d’une PR proposant `idna==3.15`. |
 
 Les PR #34 à #36 ont été fermées sans fusion. Pour les scénarios 3 et 4, les quatre règles
 effectives de la branche temporaire ont été comparées à celles de `main` avant les essais.
@@ -66,3 +67,19 @@ des règles à cette branche. Retirer uniquement la copie après les refus, puis
 
 La suppression automatique est un réglage du dépôt distinct des règles de protection.
 Après les essais, seule `main` subsistait sur GitHub, au même commit qu’avant les tests.
+
+### Test Dependabot
+
+Le scénario 8 vérifie la création d’une PR de sécurité lorsqu’un correctif existe.
+Dans un dépôt privé indépendant de FaceGuard, les alertes et les mises à jour de sécurité
+Dependabot ont été activées. Le seul fichier, `requirements.txt`, déclarait `idna==3.14`.
+Aucune installation locale du paquet ni modification de FaceGuard n’a été nécessaire.
+
+1. Le graphe de dépendances a indexé la version 3.14.
+2. Dependabot a ouvert l’alerte nº 1 pour [CVE-2026-45409](https://github.com/advisories/GHSA-65pc-fj4g-8rjx).
+3. Le compte `dependabot[bot]` a ouvert la PR nº 1 du dépôt de test. Le diff remplaçait
+   uniquement `idna==3.14` par `idna==3.15` dans `requirements.txt`.
+
+La PR a été fermée sans fusion. La branche de correction et le fichier ont été supprimés,
+puis le dépôt a été archivé. Ce test confirme la détection et la proposition du correctif.
+La compatibilité de la nouvelle version avec FaceGuard n’a pas été testée dans cet essai.

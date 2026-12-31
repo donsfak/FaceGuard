@@ -4,7 +4,7 @@
 # web/requirements.txt, régénérer pour Python 3.12 (Linux) avec :
 #   python scripts/verrouiller_dependances.py
 annotated-doc==0.0.7
-annotated-types==0.8.0
+annotated-types==0.9.0
 anyio==4.16.0
 certifi==2026.11.20
 cffi==2.1.1
@@ -13,7 +13,7 @@ click==8.5.1
 cryptography==51.0.1
 deprecation==2.1.0
 faiss-cpu==1.16.1
-fastapi==0.168.4
+fastapi==0.169.1
 flatbuffers==26.12.11
 h11==0.16.0
 h2==4.4.1
@@ -45,7 +45,7 @@ pycparser==3.12
 pydantic==2.14.4
 pydantic-core==2.50.5
 pyjwt==2.15.1
-python-dotenv==1.2.4
+python-dotenv==1.2.5
 python-multipart==0.0.37
 pyyaml==6.0.5
 realtime==2.34.3

@@ -2,9 +2,9 @@
 # Volontairement SANS insightface ni supabase : les tests utilisent un faux
 # détecteur et une base locale temporaire, la CI n'a donc rien à compiler.
 # Versions figées : mêmes versions que web/requirements-lock.txt pour les paquets communs.
-fastapi==0.168.4
+fastapi==0.169.1
 python-multipart==0.0.37
-python-dotenv==1.2.4
+python-dotenv==1.2.5
 itsdangerous==2.2.0
 opencv-python-headless==5.1.0.95
 faiss-cpu==1.16.1
